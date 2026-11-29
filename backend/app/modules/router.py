@@ -137,7 +137,7 @@ def update_finance(
     for key, value in changes.items():
         setattr(row, key, value)
     if row.status == "paid" and row.paid_at is None:
-        row.paid_at = datetime.now(timezone.utc)
+        row.paid_at = datetime.now(UTC)
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={k: str(getattr(row, k)) for k in changes}, request=request)
     db.commit()
     db.refresh(row)
@@ -222,7 +222,7 @@ def set_permission(
     else:
         row.granted = body.granted
         row.updated_by = user.id
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="rbac.permission.updated", resource_type="role_permission", resource_id=f"{body.role}:{body.permission}", before_data=before, after_data={"granted": body.granted}, request=request)
     db.commit()
     db.refresh(row)
@@ -271,9 +271,9 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         headers = ["id", "created_at", "actor_user_id", "action", "resource_type", "resource_id", "request_id"]
         query = db.query(AuditEvent).filter_by(hospital_id=tenant)
         if date_from:
-            query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=timezone.utc))
+            query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=UTC))
         if date_to:
-            query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=timezone.utc))
+            query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=UTC))
         rows = [[r.id, r.created_at.isoformat() if r.created_at else "", r.actor_user_id or "", r.action, r.resource_type, r.resource_id or "", r.request_id or ""] for r in query.order_by(AuditEvent.created_at).limit(5000).all()]
     safe_rows = [[("'" + str(v)) if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v for v in row] for row in rows]
     if job.format == "xlsx":
@@ -316,7 +316,7 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         media_type = "text/csv; charset=utf-8"
         extension = "csv"
     job.status = "completed"
-    job.completed_at = datetime.now(timezone.utc)
+    job.completed_at = datetime.now(UTC)
     db.commit()
     return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + "." + extension})
 
