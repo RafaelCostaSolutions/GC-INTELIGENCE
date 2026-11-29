@@ -6,10 +6,11 @@ addopts = "-ra"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+exclude = ["app/legacy", "tests/legacy"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-ignore = ["B008"]
+ignore = ["B008", "E501"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -17,3 +18,8 @@ warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
 ignore_missing_imports = true
+exclude = ["app/legacy"]
+
+[[tool.mypy.overrides]]
+module = ["app.legacy.*"]
+ignore_errors = true

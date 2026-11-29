@@ -1,157 +1,129 @@
 # GC Intelligence — Arquitetura oficial do backend
 
-**Status:** baseline arquitetural para orientar a implementação inicial.  
-**Escopo:** API de gestão para hospitais, clínicas e laboratórios.  
-**Princípio:** segurança, modularidade e evolução incremental, sem complexidade prematura.
+**Status:** baseline técnica com consolidação das implementações já existentes nas branches de GC-2, GC-3, GC-4, GC-5 e GC-6.  
+**Escopo:** hospitais, clínicas e laboratórios.  
+**Objetivo:** preservar código funcional e evoluí-lo sem manter implementações concorrentes.
 
-## 1. Decisão arquitetural
+## 1. Arquitetura
 
-Adotar um **monólito modular**: uma aplicação FastAPI e um deploy, organizados por domínios de negócio com limites explícitos. Isso reduz custo operacional e permite evoluir para serviços separados apenas quando houver evidência de necessidade (escala independente, isolamento regulatório ou gargalo mensurável).
+Adotar um **monólito modular** com FastAPI: um processo/deploy da API, domínios separados e dependências explícitas. Não adotar microserviços, Kubernetes, CQRS ou event streaming nesta fase.
 
-Não adotar microserviços, Kubernetes, CQRS ou event streaming nesta fase.
+O frontend React/TypeScript permanece em `/src`. Todo o Python fica em `/backend`. A API pública é versionada em `/api/v1`.
 
-## 2. Stack padrão
+O código consolidado das entregas anteriores foi inicialmente colocado em `backend/app/legacy/` para preservar os módulos e seus testes sem reescrever a lógica de uma vez. Esse diretório é uma camada transitória de compatibilidade: novas funcionalidades devem nascer em módulos de domínio sob `backend/app/modules/`; a migração do código consolidado para esses módulos será incremental, com testes de regressão.
 
-| Camada | Decisão |
+## 2. Stack oficial
+
+| Camada | Tecnologia |
 |---|---|
 | Runtime | Python 3.12 |
-| HTTP | FastAPI, REST, prefixo /api/v1 |
-| Contratos | Pydantic v2 e OpenAPI |
-| Banco transacional | PostgreSQL 16 |
-| ORM/conexão | SQLAlchemy 2 + psycopg 3; sessão síncrona inicialmente |
-| Schema/migrations | Alembic; migrations revisadas em PR |
-| Cache | Redis 7; nunca fonte de verdade |
-| Arquivos | S3-compatible; metadados no PostgreSQL |
-| Testes | pytest + HTTPX; PostgreSQL real na integração |
+| API | FastAPI + REST + OpenAPI |
+| Contratos | Pydantic v2 |
+| Banco | PostgreSQL 16 |
+| ORM/driver | SQLAlchemy 2 + psycopg 3 |
+| Migrations | Alembic |
+| Autenticação | JWT (PyJWT) + Argon2id |
+| Refresh/reset | tokens opacos aleatórios, armazenados como SHA-256 |
+| Cache/filas futuras | Redis 7 (não é fonte de verdade) |
+| Arquivos | armazenamento local na fase atual; S3-compatible como evolução |
+| Testes | pytest + HTTPX; PostgreSQL para testes específicos de RLS |
 | Qualidade | Ruff, mypy e GitHub Actions |
-| Empacotamento | Docker; Docker Compose no desenvolvimento |
+| Execução | Docker e Docker Compose |
 
-A sessão SQLAlchemy síncrona é deliberada para manter o fluxo simples e previsível. Não misturar drivers síncronos e assíncronos na mesma camada. Reavaliar apenas com métricas de carga.
+## 3. Modelo institucional e multi-tenancy
 
-## 3. Organização do repositório
+**Decisão de compatibilidade:** o código já implementado usa a tabela `hospitals` e a FK inteira `hospital_id`. Essa é a chave de tenant da primeira versão. Não introduzir `tenant_id` UUID em paralelo agora, pois isso duplicaria o conceito e exigiria migração coordenada de tabelas, repositórios, autenticação e RLS.
 
-O frontend atual permanece na raiz durante a transição. Todo o código Python pertence a backend/; não colocar Python em src/, reservado ao React/TypeScript.
+A tabela `hospitals` representa, nesta fase, a instituição cliente. Para atender clínicas e laboratórios, o próximo ajuste de domínio deverá adicionar um tipo institucional (hospital, clínica, laboratório diagnóstico ou laboratório veterinário) e depois, em migration própria, renomear/generalizar a entidade para `organizations` se isso for aprovado. Não renomear tabelas existentes manualmente.
+
+O usuário autenticado determina seu `hospital_id`; o backend não confia no valor enviado no corpo. Se o cliente enviar `X-Hospital-Id` divergente, a API rejeita a requisição. Os repositórios de pacientes, profissionais e laudos filtram por esse escopo.
+
+### PostgreSQL RLS
+
+As migrations habilitam RLS em `patients`, `professionals` e `laudo_files`, com `USING` e `WITH CHECK` usando `current_setting('app.current_hospital_id', true)`. O contexto é configurado pela dependência de tenant após autenticação.
+
+Nesta implementação, o contexto é de sessão (`set_config(..., false))), porque os repositórios existentes fazem `commit` dentro da requisição; uma configuração transacional seria descartada no primeiro commit. A dependência `get_db` deve limpar o contexto em `finally` antes de devolver a conexão ao pool. A role de runtime não pode ser superuser nem ter `BYPASSRLS`.
+
+**Limitação atual:** RLS ainda não cobre usuários e tabelas de tokens; a autenticação precisa consultar usuários antes de resolver o tenant. O isolamento dessas tabelas requer desenho específico, não aplicação automática da mesma policy.
+
+## 4. Funcionalidades já existentes e consolidadas
+
+| Capacidade | Estado no código consolidado | Observações |
+|---|---|---|
+| Instituições | Implementada | CRUD inicial de hospitais/instituições |
+| Usuários | Implementada | vínculo a hospital e papel |
+| Pacientes | Implementada | CRUD, unicidade de CPF por instituição e desativação lógica |
+| Profissionais | Implementada | CRUD, registro profissional único por instituição |
+| Login | Implementado | JWT access token |
+| Refresh token | Implementado | rotação e hash persistido |
+| Logout | Implementado | revoga refresh token |
+| Recuperação de senha | Implementada em base | token de uso único e expiração; envio de e-mail ainda não integrado |
+| RBAC | Implementado | papéis admin, gestor, médico, enfermeiro, recepcionista e técnico de laboratório |
+| Escopo multi-tenant | Implementado na API | tenant resolvido a partir do usuário autenticado |
+| PostgreSQL RLS | Migration implementada | integração depende de executar migration e validar com role não privilegiada |
+| Erros padronizados | Implementados | `{code, message}`; request ID no header |
+| Logs de requisição | Implementados | JSON, request ID, método, caminho, status e duração; sem body |
+| Upload de laudo | Implementado em base | armazenamento local, tamanho limitado, hash SHA-256 |
+| Assinatura/verificação | Implementada em base | HMAC associado ao hash e usuário; **não equivale a assinatura qualificada ICP-Brasil** |
+| Resumo financeiro | Apenas protótipo | endpoint atual retorna valores demonstrativos fixos |
+| S3 | Não integrado | dependência e configuração são preparação, não funcionalidade pronta |
+
+## 5. Segurança e controles
+
+- Senhas com Argon2id.
+- Access token JWT com expiração curta; refresh token opaco rotativo e persistido como hash.
+- Não registrar tokens, senhas, conteúdo de laudos, dados clínicos ou dados pessoais em logs.
+- Não expor exceções internas ao cliente.
+- Upload com nome gerado pelo servidor, limite de tamanho, validação de tipo declarada e hash de integridade.
+- Cadastro público e provisionamento de instituição devem ficar desabilitados em produção até existir fluxo de convite/administração seguro.
+- CORS deve listar somente as origens reais do frontend por ambiente.
+- RLS deve ser validado usando role sem superuser/BYPASSRLS.
+
+## 6. Organização do repositório
 
 ```text
 /
-├── src/                         # Frontend React/TypeScript existente
+├── src/                         # Frontend React/TypeScript
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/              # Rotas e contratos HTTP
-│   │   ├── core/                # Configuração, segurança, logging
-│   │   ├── db/                  # Engine, sessão, base ORM, tenant
-│   │   ├── modules/
-│   │   │   ├── identity/        # Usuários, autenticação, RBAC
-│   │   │   ├── organizations/   # Instituições e unidades
-│   │   │   ├── patients/
-│   │   │   ├── professionals/
-│   │   │   ├── scheduling/
-│   │   │   ├── inventory/
-│   │   │   ├── pharmacy/
-│   │   │   ├── finance/
-│   │   │   ├── laboratory/
-│   │   │   ├── reports/
-│   │   │   └── audit/
+│   │   ├── api/v1/              # Composição das rotas versionadas
+│   │   ├── core/                # Configuração, logging e erros
+│   │   ├── db/                  # Engine, sessões, base ORM e tenant
+│   │   ├── modules/             # Novos módulos por domínio
+│   │   ├── legacy/              # Código consolidado das entregas anteriores
 │   │   └── main.py
-│   ├── migrations/
-│   ├── tests/
-│   ├── Dockerfile
-│   ├── docker-compose.yml
-│   ├── requirements.txt
-│   └── README.md
-├── docs/
-└── .github/workflows/
+│   ├── migrations/versions/     # Histórico Alembic
+│   ├── tests/                   # Testes da fundação e testes consolidados
+│   └── requirements.txt
+└── docs/
 ```
 
-Os nomes de módulos são domínios previstos, não obrigação de implementar todos no primeiro ciclo. Criar cada módulo quando houver requisito e critérios de aceite. Dentro de cada módulo, usar router, schemas, models, service e repository quando necessários; não criar camadas vazias.
+Novos módulos devem seguir limites por domínio: identity, organizations, patients, professionals, scheduling, inventory, pharmacy, finance, laboratory, reports e audit. Não criar camadas vazias; cada módulo implementa apenas router, schemas, models, service e repository de que realmente precisa.
 
-## 4. Multi-tenancy e segurança dos dados
+## 7. Banco e migrations
 
-Modelo inicial: **shared database / shared schema**, com tenant_id UUID em toda entidade pertencente a uma instituição. Uma instituição pode ter várias unidades; distinguir organização e unidade quando o domínio exigir.
+As migrations existentes `0001` a `0004` criam instituições, usuários, profissionais, pacientes, refresh/reset tokens, arquivos de laudo e policies RLS. A aplicação de migrations deve ocorrer por Alembic, nunca por alteração manual do banco em produção.
 
-Defesa em profundidade:
-1. Identidade autenticada determina as instituições às quais o usuário pertence.
-2. RBAC valida papel/permissão; tenant scope valida a instituição ativa.
-3. Serviços e repositórios recebem o contexto do tenant explicitamente.
-4. PostgreSQL RLS restringe SELECT, INSERT, UPDATE e DELETE.
-5. A conexão da aplicação usa papel sem superuser e sem BYPASSRLS.
-6. Avaliar FORCE ROW LEVEL SECURITY nas tabelas protegidas.
-7. Definir contexto por transação com set_config('app.current_tenant_id', tenant_id, true); nunca usar variável persistente de sessão em pool.
+Comandos (executar a partir de `backend/`):
+- `alembic upgrade head`
+- `alembic revision --autogenerate -m "descricao"` (revisar SQL antes de aceitar)
+- `alembic downgrade -1` (somente após avaliar impacto)
 
-Exemplo de política (adaptar por tabela em migration):
+Não editar migrations já aplicadas em ambientes compartilhados.
 
-```sql
-ALTER TABLE patient ENABLE ROW LEVEL SECURITY;
-ALTER TABLE patient FORCE ROW LEVEL SECURITY;
+## 8. CI e testes
 
-CREATE POLICY patient_tenant_isolation ON patient
-USING (tenant_id = current_setting('app.current_tenant_id', true)::uuid)
-WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::uuid);
-```
+O CI executa Ruff, mypy e pytest. A suíte de API usa banco isolado para evitar que os testes alterem dados de desenvolvimento. Os testes específicos de RLS devem apontar `GC_RLS_TEST_DATABASE_URL` para um PostgreSQL descartável e usar uma role sem privilégios elevados.
 
-A política deve falhar fechada quando o contexto não existir. Testes obrigatórios: tenant A não lê nem altera tenant B; INSERT com tenant divergente é bloqueado; contexto não vaza entre sessões; papel da aplicação não contorna RLS.
+## 9. Próximas evoluções reais
 
-Nunca confiar em tenant_id enviado no body/query/header sem validar a associação com a identidade autenticada.
+1. Validar a suíte completa e as migrations em PostgreSQL.
+2. Fechar o provisionamento de instituições/usuários para produção (convites, papéis administrativos e bootstrap seguro).
+3. Adicionar tipo institucional e generalizar a entidade `hospitals` sem quebrar os dados existentes.
+4. Completar auditoria de negócio (os logs HTTP atuais não substituem audit trail).
+5. Integrar e-mail para recuperação de senha.
+6. Substituir storage local por S3-compatible com URLs assinadas e metadados.
+7. Conectar os módulos frontend ao contrato REST; o frontend ainda usa `POST /actions` e não está adaptado à API REST tipada.
+8. Implementar domínios operacionais do piloto e substituir dados demonstrativos por persistência real.
 
-## 5. Identidade, autenticação e autorização
-
-- Senhas: Argon2id.
-- Access token JWT curto (15 minutos por padrão).
-- Refresh token rotativo, persistido apenas como hash, com detecção de reutilização e revogação da família.
-- Claims mínimas: sub, iat, exp, jti; tenant ativo validado no servidor.
-- RBAC inicial: Gestor, Médico, Enfermeiro, Recepcionista, Técnico de Laboratório e Administrador; permissões granulares por recurso/ação.
-- Não implementar autorização somente no frontend.
-- MFA e SSO podem ser adicionados após a fundação de identidade.
-
-## 6. Banco de dados e integridade
-
-PostgreSQL é a fonte de verdade transacional. Usar UUIDs para identificadores públicos; timestamps UTC; constraints e foreign keys no banco; índices para consultas por tenant; transações explícitas em operações multi-entidade.
-
-Entidades clínicas devem ser modeladas com minimização de dados e histórico adequado. Exclusão lógica (deleted_at) apenas onde houver justificativa de negócio/retensão; soft delete não substitui requisitos legais de retenção.
-
-Toda mudança de schema é migration Alembic revisada. Nunca alterar schema manualmente em produção.
-
-## 7. API, erros e observabilidade
-
-- Prefixo versionado /api/v1; contratos Pydantic explícitos.
-- Erro padronizado: { "code": "...", "message": "...", "request_id": "..." }.
-- Logs estruturados com request ID, usuário/tenant quando disponíveis e sem dados clínicos, tokens, senhas ou payloads sensíveis.
-- Auditoria de negócio separada dos logs técnicos: ator, ação, entidade, instante, tenant e metadados mínimos.
-- Health: liveness independente de dependências; readiness verifica PostgreSQL e, futuramente, Redis/storage.
-
-## 8. Processamento assíncrono e integrações
-
-Não adicionar fila antes de existir caso de uso real. Para tarefas demoradas (laudos, notificações, relatórios ou processamento de arquivos), introduzir worker separado usando Redis como broker ou serviço gerenciado, com idempotência, retry limitado e dead-letter strategy. Redis não substitui persistência transacional.
-
-Arquivos/laudos ficam em storage S3-compatible; banco guarda metadados, hash, tamanho, tipo, tenant e chave do objeto. Usar URLs assinadas curtas e validação de MIME/tamanho; avaliar antivírus conforme o fluxo.
-
-## 9. Ambientes e CI/CD
-
-- Desenvolvimento: Docker Compose.
-- CI: lint, tipagem, testes unitários e integração com PostgreSQL 16.
-- Staging: migrations e smoke tests antes de promover.
-- Produção: imagem imutável, secrets em secret manager, migrations como etapa controlada, backup e restore testados.
-- Nunca armazenar secrets no Git.
-- Deploy independente do frontend; não acoplar build React a mudanças exclusivas do backend.
-
-## 10. Critérios mínimos de PR
-
-Todo PR de backend deve:
-- seguir backend/ e não duplicar implementação;
-- incluir testes e migrations quando aplicável;
-- validar autorização e isolamento de tenant;
-- documentar novas variáveis/configurações;
-- não registrar dados sensíveis;
-- passar CI;
-- descrever impacto, riscos e procedimento de rollback.
-
-## 11. Plano de implementação
-
-1. Fundação: configuração, conexão DB, migrations, Docker, health checks e CI.
-2. Identidade: instituições/unidades, usuários, memberships, autenticação, refresh rotation e RBAC.
-3. Segurança multi-tenant: contexto transacional, RLS por tabela e testes negativos.
-4. Domínios prioritários do piloto: selecionar com o negócio antes de modelar dados clínicos.
-5. Auditoria, relatórios, storage e integrações conforme requisitos.
-6. Observabilidade e workers conforme carga e casos de uso reais.
-
-**Importante:** esta decisão define padrões e fundação técnica. Não significa que autenticação, RBAC, RLS para todas as tabelas, auditoria ou módulos clínicos já estejam implementados.
+Esta arquitetura descreve o que já foi consolidado e distingue explicitamente protótipos, bases parciais e funcionalidades efetivamente implementadas.

@@ -1,18 +1,24 @@
 from collections.abc import Generator
-
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
-
 from app.core.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True, pool_size=5, max_overflow=10)
+connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
-
 def get_db() -> Generator[Session, None, None]:
-    """Yield one database session per request and always close it."""
+    """Yield one session per request and clear session-scoped PostgreSQL RLS context."""
     db = SessionLocal()
     try:
         yield db
     finally:
-        db.close()
+        try:
+            if db.bind is not None and db.bind.dialect.name == "postgresql":
+                db.rollback()
+                db.execute(text("SELECT set_config('app.current_hospital_id', '', false)"))
+                db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()

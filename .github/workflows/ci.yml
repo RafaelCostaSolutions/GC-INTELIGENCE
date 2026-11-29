@@ -103,7 +103,8 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gc_intelligence
-      SECRET_KEY: chave-somente-para-testes-no-ci
+      SECRET_KEY: chave-somente-para-testes-no-ci-com-mais-de-trinta-dois-caracteres
+      GC_RLS_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gc_intelligence
 
     steps:
       - name: Checkout
