@@ -24,6 +24,12 @@ def readiness() -> dict[str, str]:
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+            if connection.dialect.name == "postgresql":
+                role = connection.execute(text(
+                    "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+                )).one()
+                if role[0] or role[1]:
+                    raise HTTPException(status_code=503, detail="database_role_bypasses_rls")
         dependencies["database"] = "ok"
     except Exception as exc:
         raise HTTPException(status_code=503, detail="database_unavailable") from exc

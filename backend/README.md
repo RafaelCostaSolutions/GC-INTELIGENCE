@@ -10,14 +10,14 @@ Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, 
 
 1. Copie `.env.example` para `.env`.
 2. Configure `SECRET_KEY` e `SIGNING_KEY` diferentes.
-3. Inicie dependências: `docker compose up -d db redis`.
+3. Inicie dependências: `docker compose up -d db redis` (o Postgres cria a role de runtime `gc_app`, sem `BYPASSRLS`).
 4. Instale `pip install -r requirements.txt`.
-5. Execute `alembic upgrade head`.
+5. Execute `alembic upgrade head` usando `MIGRATION_DATABASE_URL` (credencial de migração separada).
 6. Inicie `uvicorn app.main:app --reload`.
 
 ## Multi-tenancy
 
-A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos e tokens. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
+A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos e tokens. A API usa a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
 
 ## Observabilidade
 

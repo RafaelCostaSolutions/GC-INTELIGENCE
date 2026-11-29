@@ -10,7 +10,7 @@ Tabelas institucionais: `users`, `patients`, `professionals`, `laudo_files`, `re
 
 PostgreSQL RLS é aplicado a todas as tabelas institucionais. Policies de leitura e escrita exigem `app.current_hospital_id`. As tabelas de identidade e tokens possuem uma policy adicional de SELECT, habilitada apenas durante a resolução de credenciais (`app.auth_lookup`); operações de escrita continuam exigindo o tenant correto. O contexto de autenticação é ligado e desligado em bloco `try/finally`, e ambos os contextos são limpos antes de devolver conexões ao pool.
 
-A role de runtime não pode ser superuser nem possuir `BYPASSRLS`. Migrações devem usar credencial separada da aplicação. Os testes de isolamento precisam executar com role não privilegiada.
+A role de runtime `gc_app` não pode ser superuser nem possuir `BYPASSRLS`; a readiness verifica isso. Migrações usam `MIGRATION_DATABASE_URL` com credencial separada. O Compose local cria uma role de desenvolvimento não privilegiada; em produção, provisionar credenciais com secret manager e privilégios mínimos. Os testes de isolamento precisam executar com role não privilegiada.
 
 ## Arquivos e assinaturas
 
