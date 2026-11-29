@@ -72,7 +72,7 @@ class PermissionUpdate(BaseModel):
 
 class ReportRequest(BaseModel):
     report_type: Literal["finance_transactions", "audit_events"]
-    format: Literal["csv"] = "csv"
+    format: Literal["csv", "xlsx", "pdf"] = "csv"
     date_from: date | None = None
     date_to: date | None = None
 
@@ -213,36 +213,53 @@ def list_audit(
 
 
 @router.get("/reports/{job_id}/download")
-def download_report(
-    job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
-):
-    from fastapi.responses import StreamingResponse
+def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value))):
+    from fastapi.responses import Response
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
     if job is None: raise not_found("Relatório")
     filters = job.filters or {}
     date_from = date.fromisoformat(filters["date_from"]) if filters.get("date_from") else None
     date_to = date.fromisoformat(filters["date_to"]) if filters.get("date_to") else None
-    output = io.StringIO()
-    writer = csv.writer(output)
     if job.report_type == "finance_transactions":
-        writer.writerow(["id", "kind", "description", "category", "amount_brl", "due_date", "status", "reference"])
+        headers = ["id", "kind", "description", "category", "amount_brl", "due_date", "status", "reference"]
         query = db.query(FinanceTransaction).filter_by(hospital_id=tenant)
         if date_from: query = query.filter(FinanceTransaction.due_date >= date_from)
         if date_to: query = query.filter(FinanceTransaction.due_date <= date_to)
-        for row in query.order_by(FinanceTransaction.due_date).all():
-            writer.writerow([row.id, row.kind, row.description, row.category, str(row.amount), row.due_date.isoformat(), row.status, row.reference or ""])
+        rows = [[r.id, r.kind, r.description, r.category, str(r.amount), r.due_date.isoformat(), r.status, r.reference or ""] for r in query.order_by(FinanceTransaction.due_date).all()]
     else:
-        writer.writerow(["id", "created_at", "actor_user_id", "action", "resource_type", "resource_id", "request_id"])
+        headers = ["id", "created_at", "actor_user_id", "action", "resource_type", "resource_id", "request_id"]
         query = db.query(AuditEvent).filter_by(hospital_id=tenant)
         if date_from: query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=timezone.utc))
         if date_to: query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=timezone.utc))
-        for row in query.order_by(AuditEvent.created_at).all():
-            writer.writerow([row.id, row.created_at.isoformat() if row.created_at else "", row.actor_user_id or "", row.action, row.resource_type, row.resource_id or "", row.request_id or ""])
-    job.status = "completed"; job.completed_at = datetime.now(timezone.utc)
-    db.commit()
-    output.seek(0)
-    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + ".csv"})
+        rows = [[r.id, r.created_at.isoformat() if r.created_at else "", r.actor_user_id or "", r.action, r.resource_type, r.resource_id or "", r.request_id or ""] for r in query.order_by(AuditEvent.created_at).all()]
+    safe_rows = [[("'" + str(v)) if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v for v in row] for row in rows]
+    if job.format == "xlsx":
+        from io import BytesIO
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+        workbook = Workbook(); sheet = workbook.active; sheet.title = "GC Intelligence"
+        sheet.append(headers)
+        for cell in sheet[1]: cell.font = Font(bold=True)
+        for row in safe_rows: sheet.append(row)
+        stream = BytesIO(); workbook.save(stream); data = stream.getvalue()
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        extension = "xlsx"
+    elif job.format == "pdf":
+        from io import BytesIO
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
+        from reportlab.lib.styles import getSampleStyleSheet
+        stream = BytesIO(); document = SimpleDocTemplate(stream, pagesize=landscape(A4), title="Relatório GC Intelligence")
+        table = Table([headers] + [[str(v) for v in row] for row in safe_rows], repeatRows=1)
+        table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#263445")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        document.build([Paragraph("GC Intelligence — Relatório", getSampleStyleSheet()["Title"]), table])
+        data = stream.getvalue(); media_type = "application/pdf"; extension = "pdf"
+    else:
+        output = io.StringIO(); writer = csv.writer(output); writer.writerow(headers); writer.writerows(safe_rows)
+        data = output.getvalue().encode("utf-8-sig"); media_type = "text/csv; charset=utf-8"; extension = "csv"
+    job.status = "completed"; job.completed_at = datetime.now(timezone.utc); db.commit()
+    return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + "." + extension})
 
 @router.post("/reports", status_code=202)
 def request_report(
