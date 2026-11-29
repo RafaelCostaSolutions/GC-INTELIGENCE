@@ -317,3 +317,13 @@ def enqueue_integration_event(
     db.commit(); db.refresh(row)
     background_tasks.add_task(dispatch_event, row.id, tenant)
     return {"id": row.id, "status": row.status}
+
+@router.post("/integrations/events/{event_id}/retry", status_code=202)
+def retry_integration_event(event_id: int, background_tasks: BackgroundTasks, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+    row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).first()
+    if row is None: raise not_found("Evento de integração")
+    if row.status == "delivered": raise ApiError(409, "CONFLICT", "Evento já foi entregue")
+    row.status = "queued"; row.last_error_code = None; row.next_attempt_at = None
+    db.commit()
+    background_tasks.add_task(dispatch_event, row.id, tenant)
+    return {"id": row.id, "status": row.status}
