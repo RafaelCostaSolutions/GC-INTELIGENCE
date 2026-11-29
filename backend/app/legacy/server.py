@@ -138,13 +138,14 @@ async def upload_laudo(
     data = await file.read(app_settings.max_upload_bytes + 1)
     if len(data) > app_settings.max_upload_bytes:
         raise ApiError(413, "PAYLOAD_TOO_LARGE", "Arquivo excede o tamanho máximo permitido")
+    safe_original_filename = (file.filename or "laudo.bin")[:255]
     try:
         detected_type = storage.detect_content_type(data)
         declared_type = "image/jpeg" if file.content_type == "image/jpg" else file.content_type
         if declared_type not in {detected_type, "application/octet-stream"}:
             raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "O conteúdo não corresponde ao tipo declarado")
         stored_path, file_hash, size_bytes = storage.save_upload(
-            data, file.filename or "laudo.bin", hospital_id
+            data, safe_original_filename, hospital_id
         )
     except ValueError as exc:
         code = str(exc)
@@ -158,7 +159,7 @@ async def upload_laudo(
 
     row = LaudoFileRepository(db, hospital_id).create(
         uploaded_by=user.id,
-        original_filename=file.filename or "laudo.bin",
+        original_filename=safe_original_filename,
         stored_path=stored_path,
         content_type=detected_type,
         size_bytes=size_bytes,

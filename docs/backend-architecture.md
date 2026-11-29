@@ -24,5 +24,5 @@ Em produção, cadastro público e modo de debug devem estar desativados; `SECRE
 - `GET /api/v1/health/live`: processo ativo.
 - `GET /api/v1/health/ready`: PostgreSQL e Redis disponíveis.
 - `GET /metrics`: métricas Prometheus, apenas quando explicitamente ativado e protegido por token.
-- Executar migrations com credencial de migração separada da role de runtime. O Docker Compose local cria a role `gc_app` e concede DML/default privileges; em produção, provisionar role e privilégios equivalentes com senha/secret gerenciado.
+- Executar migrations em serviço/runner separado com credencial de migração; não injetar esse segredo no container da API. O Docker Compose local cria a role `gc_app` e concede DML/default privileges; em produção, provisionar role e privilégios equivalentes com senha/secret gerenciado.
 - Validar RLS em PostgreSQL com role sem superuser/BYPASSRLS e testes negativos entre duas instituições.

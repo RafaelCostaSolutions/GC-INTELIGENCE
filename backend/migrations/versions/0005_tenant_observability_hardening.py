@@ -17,6 +17,11 @@ def upgrade():
         "hospitals",
         sa.Column("institution_type", sa.String(32), nullable=False, server_default="hospital"),
     )
+    op.create_check_constraint(
+        "ck_hospitals_institution_type",
+        "hospitals",
+        "institution_type IN ('hospital', 'clinic', 'diagnostic_lab', 'veterinary_lab')",
+    )
     for table in ("refresh_tokens", "password_reset_tokens"):
         op.add_column(table, sa.Column("hospital_id", sa.Integer(), nullable=True))
         op.execute(sa.text(
@@ -59,4 +64,5 @@ def downgrade():
         op.drop_index(f"ix_{table}_hospital_id", table_name=table)
         op.drop_constraint(f"fk_{table}_hospital_id_hospitals", table, type_="foreignkey")
         op.drop_column(table, "hospital_id")
+    op.drop_constraint("ck_hospitals_institution_type", "hospitals", type_="check")
     op.drop_column("hospitals", "institution_type")

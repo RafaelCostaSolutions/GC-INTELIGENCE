@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, Text,
     UniqueConstraint, false, func, true,
 )
 
@@ -12,6 +12,12 @@ class Hospital(Base):
     """Institution registry. hospital_id remains the canonical tenant FK."""
 
     __tablename__ = "hospitals"
+    __table_args__ = (
+        CheckConstraint(
+            "institution_type IN ('hospital', 'clinic', 'diagnostic_lab', 'veterinary_lab')",
+            name="ck_hospitals_institution_type",
+        ),
+    )
 
     id = Column(Integer, primary_key=True)
     name = Column(String(150), nullable=False)

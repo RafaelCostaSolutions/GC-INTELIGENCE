@@ -51,8 +51,11 @@ class Settings(BaseSettings):
                 raise ValueError("SIGNING_KEY with at least 32 characters is required in production")
             if self.auth_allow_public_registration or self.auth_debug:
                 raise ValueError("Public registration and AUTH_DEBUG must be disabled in production")
-            if self.metrics_enabled and self.metrics_token is None:
-                raise ValueError("METRICS_TOKEN is required when metrics are enabled in production")
+            if self.metrics_enabled and (
+                self.metrics_token is None
+                or len(self.metrics_token.get_secret_value()) < 32
+            ):
+                raise ValueError("METRICS_TOKEN with at least 32 characters is required when metrics are enabled")
         if self.max_upload_bytes < 1024:
             raise ValueError("MAX_UPLOAD_BYTES must be at least 1024")
         return self
