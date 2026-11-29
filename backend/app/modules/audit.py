@@ -1,3 +1,4 @@
+# mypy: disable-error-code=no-untyped-def
 """Tenant-scoped, append-only audit event writer."""
 from fastapi import Request
 from sqlalchemy import event, inspect
