@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -21,6 +21,7 @@ from app.legacy.auth.rbac import Permission, require_permission, require_roles, 
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
 from app.modules.audit import record_audit
+from app.modules.delivery import encrypt_webhook_secret, dispatch_event
 from app.modules.models import (
     AuditEvent, FinanceTransaction, IntegrationEvent, ReportJob,
     RolePermissionGrant, WebhookEndpoint,
@@ -233,7 +234,7 @@ def create_webhook(
     if parsed.scheme != "https" or not parsed.hostname:
         raise ApiError(422, "VALIDATION_ERROR", "Webhook deve usar HTTPS")
     secret = secrets.token_urlsafe(32)
-    row = WebhookEndpoint(hospital_id=tenant, name=body.name, url=str(body.url), secret_hash=hashlib.sha256(secret.encode()).hexdigest(), events=body.events, created_by=user.id)
+    row = WebhookEndpoint(hospital_id=tenant, name=body.name, url=str(body.url), secret_hash=hashlib.sha256(secret.encode()).hexdigest(), secret_encrypted=encrypt_webhook_secret(secret), events=body.events, created_by=user.id)
     db.add(row); db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.webhook.created", resource_type="webhook_endpoint", resource_id=row.id, after_data={"name": row.name, "events": row.events}, request=request)
     db.commit(); db.refresh(row)
@@ -242,7 +243,7 @@ def create_webhook(
 
 @router.post("/integrations/events", status_code=202)
 def enqueue_integration_event(
-    event_type: str, payload: dict, request: Request,
+    event_type: str, payload: dict, request: Request, background_tasks: BackgroundTasks,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(Role.ADMIN.value, Role.GESTOR.value)),
 ):
@@ -252,4 +253,5 @@ def enqueue_integration_event(
     db.add(row); db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.event.queued", resource_type="integration_event", resource_id=row.id, after_data={"event_type": event_type}, request=request)
     db.commit(); db.refresh(row)
+    background_tasks.add_task(dispatch_event, row.id, tenant)
     return {"id": row.id, "status": row.status}
