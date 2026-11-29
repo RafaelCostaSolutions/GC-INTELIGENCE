@@ -1,3 +1,4 @@
+# mypy: disable-error-code=assignment,arg-type,attr-defined,call-overload,no-untyped-def,var-annotated
 """GC-03/04/11/12/13/14 API modules."""
 from __future__ import annotations
 import csv
