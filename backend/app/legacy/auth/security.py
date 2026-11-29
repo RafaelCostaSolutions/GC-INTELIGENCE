@@ -17,7 +17,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(user_id: int, hospital_id: int, role: str, email: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
-    payload = {"sub": str(user_id), "hospital_id": hospital_id, "role": role, "email": email, "type": "access", "exp": expire}
+    payload = {"sub": str(user_id), "hospital_id": hospital_id, "role": role, "email": email, "type": "access", "jti": token_urlsafe(16), "exp": expire}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 def decode_access_token(token: str) -> dict[str, Any] | None:
