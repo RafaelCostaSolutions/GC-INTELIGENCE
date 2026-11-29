@@ -1,30 +1,23 @@
-# Modelo de dados atual (GC Intelligence)
+# Modelo de dados — GC Intelligence
 
-Este documento descreve a primeira versão funcional do modelo, trazida dos trabalhos de GC-2, GC-3 e GC-5.
+## Instituições e tenants
 
-## Entidades implementadas
+A tabela legada `hospitals` é o cadastro central de instituições clientes. Seu campo `institution_type` aceita `hospital`, `clinic`, `diagnostic_lab` e `veterinary_lab`. Para preservar compatibilidade e evitar duas chaves concorrentes, `hospital_id` é a FK institucional canônica para todos os registros pertencentes a uma instituição, inclusive clínicas e laboratórios. Não criar `clinic_id` paralelo.
 
-- `hospitals`: instituição que contrata/usa a plataforma.
-- `users`: contas de acesso, com senha derivada e papel RBAC.
-- `professionals`: profissionais vinculados a uma instituição e opcionalmente a uma conta.
-- `patients`: pacientes vinculados a uma instituição.
-- `refresh_tokens`: refresh tokens opacos armazenados apenas como hash.
-- `password_reset_tokens`: tokens de recuperação armazenados como hash e uso único.
-- `laudo_files`: metadados de arquivos, hash SHA-256 e dados da assinatura técnica.
+Tabelas institucionais: `users`, `patients`, `professionals`, `laudo_files`, `refresh_tokens` e `password_reset_tokens`. Todas possuem `hospital_id`, FK para `hospitals.id`. `hospitals` é o registro raiz global das instituições e, portanto, não recebe FK para si mesma.
 
-## Isolamento institucional
+## Isolamento no banco
 
-A versão existente utiliza `hospital_id` inteiro como FK para `hospitals.id`. Esse identificador é o escopo de tenant da implementação atual. A API resolve o valor a partir do usuário autenticado; o valor enviado no corpo não é confiável. O cabeçalho `X-Hospital-Id` é rejeitado quando diverge do vínculo do usuário.
+PostgreSQL RLS é aplicado a todas as tabelas institucionais. Policies de leitura e escrita exigem `app.current_hospital_id`. As tabelas de identidade e tokens possuem uma policy adicional de SELECT, habilitada apenas durante a resolução de credenciais (`app.auth_lookup`); operações de escrita continuam exigindo o tenant correto. O contexto de autenticação é ligado e desligado em bloco `try/finally`, e ambos os contextos são limpos antes de devolver conexões ao pool.
 
-O PostgreSQL aplica RLS em `patients`, `professionals` e `laudo_files` com `app.current_hospital_id`. A conexão da aplicação não deve usar superuser ou `BYPASSRLS`. O contexto é de sessão nesta versão porque os repositórios fazem commits durante a requisição; a dependência de banco limpa o contexto antes de devolver a conexão ao pool.
+A role de runtime não pode ser superuser nem possuir `BYPASSRLS`. Migrações devem usar credencial separada da aplicação. Os testes de isolamento precisam executar com role não privilegiada.
 
-## Limitações conhecidas
+## Arquivos e assinaturas
 
-- O nome `hospitals` é legado e representa a instituição atendida; uma migração futura poderá generalizar formalmente para `organizations` e adicionar tipo (hospital, clínica, laboratório diagnóstico ou veterinário).
-- RLS ainda não cobre `users`, `refresh_tokens` e `password_reset_tokens`; esses recursos exigem política específica sem bloquear o fluxo de autenticação.
-- O endpoint de resumo financeiro ainda retorna valores demonstrativos, não dados financeiros persistidos.
-- A assinatura atual é HMAC de integridade/atribuição, não assinatura digital qualificada ICP-Brasil.
-- O storage atual é local em disco; S3-compatible ainda não está conectado.
-- Cadastro público é permitido apenas em desenvolvimento; deve permanecer desabilitado em produção até existir fluxo de convite/provisionamento administrativo.
+Metadados ficam em `laudo_files`; conteúdo é armazenado em disco local ou bucket S3-compatible, com chave aleatória sob prefixo institucional. A API detecta PDF, PNG, JPEG e texto pelo conteúdo, limita tamanho, calcula SHA-256 e valida novamente o hash ao verificar integridade.
 
-Migrations ficam em `migrations/versions`; não alterar migrations já aplicadas. Criar uma nova migration para cada evolução.
+A assinatura atual é HMAC-SHA256, vinculada ao hash e ao ID do signatário. É um mecanismo de integridade/atribuição no servidor, não uma assinatura assimétrica com certificado e não substitui assinatura qualificada ICP-Brasil. Em produção, `SIGNING_KEY` separado de `SECRET_KEY` é obrigatório.
+
+## Migrações
+
+A migration `0005` adiciona tipo institucional, vincula tokens ao tenant, ativa RLS para usuários e tokens e registra metadados do algoritmo/chave de assinatura. Não editar migrations aplicadas; evoluir por novas migrations.

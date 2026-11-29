@@ -3,6 +3,7 @@ from app.core.config import settings as app_settings
 
 settings = SimpleNamespace(
     database_url=app_settings.database_url,
+    environment=app_settings.environment,
     jwt_secret=app_settings.secret_key.get_secret_value(),
     jwt_algorithm=app_settings.jwt_algorithm,
     access_token_expire_minutes=app_settings.access_token_expire_minutes,

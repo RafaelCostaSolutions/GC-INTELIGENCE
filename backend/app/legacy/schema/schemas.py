@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -10,6 +10,7 @@ class Hospital(BaseModel):
     id: Optional[int] = None
     name: str
     cnpj: Optional[str] = None
+    institution_type: Literal["hospital", "clinic", "diagnostic_lab", "veterinary_lab"] = "hospital"
 
 
 class Patient(BaseModel):
@@ -49,8 +50,6 @@ class Professional(BaseModel):
     active: bool = True
     created_at: Optional[datetime] = None
 
-
-# ---------- Auth (GC-3) ----------
 
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -102,8 +101,6 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
-# ---------- Finance & Laudo text sign (GC-4) ----------
-
 class FinanceSummary(BaseModel):
     hospital_id: int
     receita_mes: float
@@ -124,8 +121,6 @@ class LaudoSignResponse(BaseModel):
     message: str
 
 
-# ---------- Upload + digital signature (base) ----------
-
 class LaudoFileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -139,6 +134,8 @@ class LaudoFileOut(BaseModel):
     size_bytes: int
     file_hash: str
     signature: Optional[str] = None
+    signature_algorithm: Optional[str] = None
+    signature_key_id: Optional[str] = None
     signed_by: Optional[int] = None
     signed_at: Optional[datetime] = None
     notes: Optional[str] = None

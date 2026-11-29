@@ -1,12 +1,14 @@
 from fastapi import APIRouter, HTTPException
+from redis import Redis
 from sqlalchemy import text
 
+from app.core.config import settings
 from app.db.session import engine
 
 router = APIRouter()
 
 
-@router.get("/health", summary="Legacy health check")
+@router.get("/health", summary="Compatibility health check")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
@@ -16,11 +18,23 @@ def liveness() -> dict[str, str]:
     return {"status": "alive"}
 
 
-@router.get("/health/ready", summary="Dependency readiness")
+@router.get("/health/ready", summary="Database and cache readiness")
 def readiness() -> dict[str, str]:
+    dependencies: dict[str, str] = {}
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+        dependencies["database"] = "ok"
     except Exception as exc:
         raise HTTPException(status_code=503, detail="database_unavailable") from exc
-    return {"status": "ready", "database": "ok"}
+
+    client = Redis.from_url(settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+    try:
+        client.ping()
+        dependencies["redis"] = "ok"
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="redis_unavailable") from exc
+    finally:
+        client.close()
+
+    return {"status": "ready", **dependencies}

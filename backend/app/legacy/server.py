@@ -139,6 +139,10 @@ async def upload_laudo(
     if len(data) > app_settings.max_upload_bytes:
         raise ApiError(413, "PAYLOAD_TOO_LARGE", "Arquivo excede o tamanho máximo permitido")
     try:
+        detected_type = storage.detect_content_type(data)
+        declared_type = "image/jpeg" if file.content_type == "image/jpg" else file.content_type
+        if declared_type not in {detected_type, "application/octet-stream"}:
+            raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "O conteúdo não corresponde ao tipo declarado")
         stored_path, file_hash, size_bytes = storage.save_upload(
             data, file.filename or "laudo.bin", hospital_id
         )
@@ -147,14 +151,16 @@ async def upload_laudo(
         if code == "empty":
             raise ApiError(400, "BAD_REQUEST", "Arquivo vazio")
         if code == "too_large":
-            raise ApiError(400, "BAD_REQUEST", "Arquivo excede o tamanho máximo permitido")
+            raise ApiError(413, "PAYLOAD_TOO_LARGE", "Arquivo excede o tamanho máximo permitido")
+        if code == "unsupported_type":
+            raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Tipo de arquivo não permitido")
         raise ApiError(400, "BAD_REQUEST", "Falha ao salvar o arquivo")
 
     row = LaudoFileRepository(db, hospital_id).create(
         uploaded_by=user.id,
         original_filename=file.filename or "laudo.bin",
         stored_path=stored_path,
-        content_type=file.content_type,
+        content_type=detected_type,
         size_bytes=size_bytes,
         file_hash=file_hash,
         patient_id=patient_id,
@@ -201,7 +207,7 @@ def sign_laudo_file(
         raise ApiError(409, "CONFLICT", "Este laudo já foi assinado")
 
     signature = storage.sign_hash(row.file_hash, user.id)
-    return repo.apply_signature(row, user.id, signature)
+    return repo.apply_signature(row, user.id, signature, storage.signing_key_id())
 
 
 @router.get("/laudos/files/{laudo_id}/verify", response_model=LaudoVerifyResponse)

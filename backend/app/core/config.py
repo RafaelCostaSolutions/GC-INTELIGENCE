@@ -1,10 +1,13 @@
 from functools import lru_cache
 from typing import Literal
-from pydantic import Field, SecretStr, ValidationInfo, field_validator
+
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
     app_name: str = Field(default="GC Intelligence API", validation_alias="APP_NAME")
     environment: Literal["development", "test", "staging", "production"] = Field(default="development", validation_alias="APP_ENV")
     api_v1_prefix: str = Field(default="/api/v1", validation_alias="API_V1_PREFIX")
@@ -16,13 +19,19 @@ class Settings(BaseSettings):
     password_reset_expire_minutes: int = Field(default=60, ge=1, le=1440)
     auth_debug: bool = Field(default=False, validation_alias="AUTH_DEBUG")
     auth_allow_public_registration: bool = Field(default=True, validation_alias="AUTH_ALLOW_PUBLIC_REGISTRATION")
+
     upload_dir: str = Field(default="./uploads", validation_alias="UPLOAD_DIR")
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, validation_alias="MAX_UPLOAD_BYTES")
     signing_key: SecretStr | None = Field(default=None, validation_alias="SIGNING_KEY")
-    redis_url: str = "redis://localhost:6379/0"
-    s3_endpoint_url: str | None = None
-    s3_bucket: str = "gc-intelligence"
-    s3_region: str = "sa-east-1"
+
+    redis_url: str = Field(default="redis://localhost:6379/0", validation_alias="REDIS_URL")
+    s3_enabled: bool = Field(default=False, validation_alias="S3_ENABLED")
+    s3_endpoint_url: str | None = Field(default=None, validation_alias="S3_ENDPOINT_URL")
+    s3_bucket: str = Field(default="gc-intelligence", validation_alias="S3_BUCKET")
+    s3_region: str = Field(default="sa-east-1", validation_alias="S3_REGION")
+
+    metrics_enabled: bool = Field(default=False, validation_alias="METRICS_ENABLED")
+    metrics_token: SecretStr | None = Field(default=None, validation_alias="METRICS_TOKEN")
     cors_origins: list[str] = ["http://localhost:5173"]
 
     @field_validator("secret_key")
@@ -32,8 +41,23 @@ class Settings(BaseSettings):
             raise ValueError("SECRET_KEY must contain at least 32 characters in production")
         return value
 
+    @model_validator(mode="after")
+    def validate_production_controls(self):
+        if self.environment == "production":
+            if self.signing_key is None or len(self.signing_key.get_secret_value()) < 32:
+                raise ValueError("SIGNING_KEY with at least 32 characters is required in production")
+            if self.auth_allow_public_registration or self.auth_debug:
+                raise ValueError("Public registration and AUTH_DEBUG must be disabled in production")
+            if self.metrics_enabled and self.metrics_token is None:
+                raise ValueError("METRICS_TOKEN is required when metrics are enabled in production")
+        if self.max_upload_bytes < 1024:
+            raise ValueError("MAX_UPLOAD_BYTES must be at least 1024")
+        return self
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
 
 settings = get_settings()

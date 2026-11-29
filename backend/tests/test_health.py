@@ -26,4 +26,4 @@ def test_liveness_endpoint():
 def test_readiness_endpoint_checks_database():
     response = client.get("/api/v1/health/ready")
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "database": "ok"}
+    assert response.json() == {"status": "ready", "database": "ok", "redis": "ok"}

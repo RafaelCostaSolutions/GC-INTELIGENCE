@@ -59,3 +59,40 @@ def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
             conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
             conn.execute(text(f'DROP ROLE IF EXISTS "{role}"'))
         engine.dispose()
+
+
+
+@pytest.mark.skipif(
+    not os.getenv("GC_RLS_TEST_DATABASE_URL"),
+    reason="requires PostgreSQL after Alembic migrations",
+)
+def test_all_tenant_tables_have_forced_rls_and_expected_policies():
+    engine = create_engine(os.environ["GC_RLS_TEST_DATABASE_URL"])
+    expected = {
+        "users", "refresh_tokens", "password_reset_tokens",
+        "patients", "professionals", "laudo_files",
+    }
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = current_schema()
+                  AND c.relname = ANY(:tables)
+            """), {"tables": list(expected)}).all()
+            actual = {name for name, enabled, forced in rows if enabled and forced}
+            assert actual == expected
+
+            policies = conn.execute(text("""
+                SELECT tablename, policyname
+                FROM pg_policies
+                WHERE schemaname = current_schema()
+            """)).all()
+            policy_set = {(table, policy) for table, policy in policies}
+            for table in expected:
+                assert (table, "tenant_isolation") in policy_set
+            for table in ("users", "refresh_tokens", "password_reset_tokens"):
+                assert (table, "auth_lookup") in policy_set
+    finally:
+        engine.dispose()

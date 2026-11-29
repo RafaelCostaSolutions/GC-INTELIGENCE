@@ -27,3 +27,8 @@ app.include_router(api_router, prefix=settings.api_v1_prefix)
 @app.get("/health", tags=["health"], include_in_schema=False)
 def legacy_health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/health", tags=["health"], include_in_schema=False)
+def legacy_health() -> dict[str, str]:
+    return {"status": "ok"}
