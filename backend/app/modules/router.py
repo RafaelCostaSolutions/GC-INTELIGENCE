@@ -233,13 +233,13 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         query = db.query(FinanceTransaction).filter_by(hospital_id=tenant)
         if date_from: query = query.filter(FinanceTransaction.due_date >= date_from)
         if date_to: query = query.filter(FinanceTransaction.due_date <= date_to)
-        rows = [[r.id, r.kind, r.description, r.category, str(r.amount), r.due_date.isoformat(), r.status, r.reference or ""] for r in query.order_by(FinanceTransaction.due_date).all()]
+        rows = [[r.id, r.kind, r.description, r.category, str(r.amount), r.due_date.isoformat(), r.status, r.reference or ""] for r in query.order_by(FinanceTransaction.due_date).limit(5000).all()]
     else:
         headers = ["id", "created_at", "actor_user_id", "action", "resource_type", "resource_id", "request_id"]
         query = db.query(AuditEvent).filter_by(hospital_id=tenant)
         if date_from: query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=timezone.utc))
         if date_to: query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=timezone.utc))
-        rows = [[r.id, r.created_at.isoformat() if r.created_at else "", r.actor_user_id or "", r.action, r.resource_type, r.resource_id or "", r.request_id or ""] for r in query.order_by(AuditEvent.created_at).all()]
+        rows = [[r.id, r.created_at.isoformat() if r.created_at else "", r.actor_user_id or "", r.action, r.resource_type, r.resource_id or "", r.request_id or ""] for r in query.order_by(AuditEvent.created_at).limit(5000).all()]
     safe_rows = [[("'" + str(v)) if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v for v in row] for row in rows]
     if job.format == "xlsx":
         from io import BytesIO
@@ -282,7 +282,7 @@ def request_report(
     db.add(job); db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="report.requested", resource_type="report_job", resource_id=job.id, after_data={"report_type": body.report_type, "format": body.format}, request=request)
     db.commit(); db.refresh(job)
-    return {"id": job.id, "status": job.status, "message": "Solicitação registrada. A geração assíncrona requer worker configurado."}
+    return {"id": job.id, "status": job.status, "message": "Solicitação registrada. Faça o download para gerar o arquivo."}
 
 
 @router.get("/reports/{job_id}")
