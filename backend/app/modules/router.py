@@ -21,6 +21,7 @@ from app.legacy.auth.rbac import Permission, require_permission, require_roles, 
 from app.legacy.auth.security import hash_password
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
+from app.legacy.schema.schemas import UserOut
 from app.modules.audit import record_audit
 from app.modules.delivery import encrypt_webhook_secret, dispatch_event
 from app.modules.models import (
@@ -146,7 +147,7 @@ def finance_summary(
 
 @router.get("/admin/users")
 def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
-    return db.query(User).filter_by(hospital_id=tenant).order_by(User.id).all()
+    return [UserOut.model_validate(row) for row in db.query(User).filter_by(hospital_id=tenant).order_by(User.id).all()]
 
 @router.post("/admin/users", status_code=201)
 def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
@@ -157,7 +158,7 @@ def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(c
     db.add(row); db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.created", resource_type="user", resource_id=row.id, after_data={"role": row.role, "active": row.active}, request=request)
     db.commit(); db.refresh(row)
-    return row
+    return UserOut.model_validate(row)
 
 @router.patch("/admin/users/{user_id}")
 def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
@@ -186,6 +187,8 @@ def set_permission(
     body: PermissionUpdate, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value)),
 ):
+    if not is_valid_role(body.role) or body.permission not in {permission.value for permission in Permission}:
+        raise ApiError(422, "VALIDATION_ERROR", "Perfil ou permissão inválida")
     row = db.query(RolePermissionGrant).filter_by(hospital_id=tenant, role=body.role, permission=body.permission).first()
     before = {"granted": row.granted} if row else None
     if row is None:
