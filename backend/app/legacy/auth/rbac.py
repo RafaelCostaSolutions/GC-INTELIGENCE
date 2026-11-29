@@ -114,8 +114,14 @@ def is_valid_role(role: str) -> bool:
 
 
 def require_permission(*needed: str) -> Callable:
-    def _checker(user: User = Depends(get_current_user)) -> User:
-        allowed = permissions_for(user.role)
+    def _checker(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+        allowed = set(permissions_for(user.role))
+        overrides = db.query(RolePermissionGrant).filter_by(hospital_id=user.hospital_id, role=user.role).all()
+        for override in overrides:
+            if override.granted:
+                allowed.add(override.permission)
+            else:
+                allowed.discard(override.permission)
         missing = [p for p in needed if p not in allowed]
         if missing:
             raise ApiError(
