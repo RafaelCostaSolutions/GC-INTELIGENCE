@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.legacy.auth.deps import current_hospital, get_current_user
-from app.legacy.auth.rbac import Permission, require_permission, require_roles, Role, is_valid_role
+from app.legacy.auth.rbac import Permission, require_permission, require_roles, Role, is_valid_role, effective_permissions
 from app.legacy.auth.security import hash_password
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
@@ -76,6 +76,11 @@ class ReportRequest(BaseModel):
     format: Literal["csv", "xlsx", "pdf"] = "csv"
     date_from: date | None = None
     date_to: date | None = None
+
+
+class IntegrationEventRequest(BaseModel):
+    event_type: str = Field(min_length=2, max_length=120)
+    payload: dict
 
 
 class WebhookCreate(BaseModel):
@@ -220,6 +225,8 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
     from fastapi.responses import Response
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
     if job is None: raise not_found("Relatório")
+    if job.report_type == "audit_events" and Permission.AUDIT_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para exportar auditoria")
+    if job.report_type == "finance_transactions" and Permission.FINANCE_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para exportar dados financeiros")
     filters = job.filters or {}
     date_from = date.fromisoformat(filters["date_from"]) if filters.get("date_from") else None
     date_to = date.fromisoformat(filters["date_to"]) if filters.get("date_to") else None
@@ -269,6 +276,9 @@ def request_report(
     body: ReportRequest, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
 ):
+    if body.report_type == "audit_events" and Permission.AUDIT_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para relatórios de auditoria")
+    if body.report_type == "finance_transactions" and Permission.FINANCE_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para relatórios financeiros")
+    if body.date_from and body.date_to and body.date_from > body.date_to: raise ApiError(422, "VALIDATION_ERROR", "Período inválido")
     filters = {"date_from": body.date_from.isoformat() if body.date_from else None, "date_to": body.date_to.isoformat() if body.date_to else None}
     job = ReportJob(hospital_id=tenant, report_type=body.report_type, format=body.format, filters=filters, requested_by=user.id, status="queued")
     db.add(job); db.flush()
@@ -305,12 +315,15 @@ def create_webhook(
 
 @router.post("/integrations/events", status_code=202)
 def enqueue_integration_event(
-    event_type: str, payload: dict, request: Request, background_tasks: BackgroundTasks,
+    body: IntegrationEventRequest, request: Request, background_tasks: BackgroundTasks,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(Role.ADMIN.value, Role.GESTOR.value)),
 ):
-    if len(event_type) > 120 or len(payload) > 100:
-        raise ApiError(422, "VALIDATION_ERROR", "Evento ou payload excede os limites")
+    import json
+    event_type = body.event_type
+    payload = body.payload
+    if len(payload) > 100 or len(json.dumps(payload, ensure_ascii=False)) > 65536:
+        raise ApiError(422, "VALIDATION_ERROR", "Payload excede o limite de 64 KB")
     row = IntegrationEvent(hospital_id=tenant, event_type=event_type, payload=payload)
     db.add(row); db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.event.queued", resource_type="integration_event", resource_id=row.id, after_data={"event_type": event_type}, request=request)
