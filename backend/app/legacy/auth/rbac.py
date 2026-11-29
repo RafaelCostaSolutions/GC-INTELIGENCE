@@ -82,20 +82,20 @@ def is_valid_role(role: str) -> bool:
     return role in ALL_ROLES
 
 
+def effective_permissions(user: User, db: Session) -> Set[str]:
+    allowed = permissions_for(user.role)
+    overrides = db.query(RolePermissionGrant).filter_by(hospital_id=user.hospital_id, role=user.role).all()
+    for override in overrides:
+        if override.granted: allowed.add(override.permission)
+        else: allowed.discard(override.permission)
+    return allowed
+
 def require_permission(*needed: str) -> Callable:
     def _checker(
         user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> User:
-        allowed = permissions_for(user.role)
-        overrides = db.query(RolePermissionGrant).filter_by(
-            hospital_id=user.hospital_id, role=user.role
-        ).all()
-        for override in overrides:
-            if override.granted:
-                allowed.add(override.permission)
-            else:
-                allowed.discard(override.permission)
+        allowed = effective_permissions(user, db)
         missing = [permission for permission in needed if permission not in allowed]
         if missing:
             raise ApiError(403, "FORBIDDEN", f"Seu perfil ({user.role}) não tem permissão para esta ação")
