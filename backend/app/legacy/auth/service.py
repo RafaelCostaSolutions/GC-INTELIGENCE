@@ -46,30 +46,36 @@ def register_user(
     return _issue_tokens(db, user)
 
 
+_local_login_attempts: dict[str, tuple[int, float]] = {}
+
 def login(db: Session, email: str, password: str, ip_address: str | None = None) -> TokenResponse:
-    redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
     rate_key = "gc:auth:login:" + hashlib.sha256(((ip_address or "unknown") + ":" + email.lower()).encode()).hexdigest()
+    redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
     try:
         attempts = redis.incr(rate_key)
-        if attempts == 1:
-            redis.expire(rate_key, 900)
-        if attempts > 10:
-            raise ApiError(429, "RATE_LIMITED", "Muitas tentativas de login. Tente novamente em 15 minutos.")
+        if attempts == 1: redis.expire(rate_key, 900)
+    except Exception:
+        if app_settings.environment == "production":
+            raise ApiError(503, "AUTH_RATE_LIMIT_UNAVAILABLE", "Autenticação temporariamente indisponível")
+        import time
+        count, expires = _local_login_attempts.get(rate_key, (0, time.monotonic() + 900))
+        if expires <= time.monotonic(): count, expires = 0, time.monotonic() + 900
+        attempts = count + 1
+        _local_login_attempts[rate_key] = (attempts, expires)
     finally:
-        redis.close()
+        try: redis.close()
+        except Exception: pass
+    if attempts > 10:
+        raise ApiError(429, "RATE_LIMITED", "Muitas tentativas de login. Tente novamente em 15 minutos.")
     user = UserRepository(db).get_by_email(email)
-    if user is None or not verify_password(password, user.password_hash):
-        raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
-    if not user.active:
+    if user is None or not verify_password(password, user.password_hash) or not user.active:
         raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
     try:
         redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
-        redis.delete(rate_key)
-        redis.close()
+        redis.delete(rate_key); redis.close()
     except Exception:
-        pass
+        _local_login_attempts.pop(rate_key, None)
     return _issue_tokens(db, user)
-
 
 def refresh(db: Session, raw_refresh: str) -> TokenResponse:
     repo = UserRepository(db)
