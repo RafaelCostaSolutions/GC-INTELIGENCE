@@ -1,8 +1,20 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="GC Intelligence API")
+from app.api.v1.router import api_router
+from app.core.config import settings
+
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    description="API modular do GC Intelligence.",
+    docs_url="/docs" if settings.environment != "production" else None,
+    redoc_url="/redoc" if settings.environment != "production" else None,
+    openapi_url="/openapi.json" if settings.environment != "production" else None,
+)
+app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
+@app.get("/health", tags=["health"], include_in_schema=False)
+def legacy_health() -> dict[str, str]:
+    """Compatibility endpoint retained for existing consumers."""
     return {"status": "ok"}
