@@ -79,6 +79,7 @@ class WebhookEndpoint(Base):
     name = Column(String(120), nullable=False)
     url = Column(String(1000), nullable=False)
     secret_hash = Column(String(64), nullable=False)
+    secret_encrypted = Column(Text, nullable=False)
     events = Column(JSON, nullable=False)
     active = Column(Boolean, nullable=False, server_default=true())
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
