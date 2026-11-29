@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import SessionLocal
+from app.db.tenant import set_tenant_context
 from app.modules.models import IntegrationEvent, WebhookEndpoint
 
 
@@ -46,6 +47,7 @@ def _assert_public_destination(url: str) -> None:
 def dispatch_event(event_id: int, hospital_id: int) -> None:
     db: Session = SessionLocal()
     try:
+        set_tenant_context(db, hospital_id)
         event = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=hospital_id).first()
         if event is None:
             return
