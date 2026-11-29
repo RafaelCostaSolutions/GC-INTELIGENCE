@@ -1,6 +1,9 @@
 """Authentication business logic."""
 from sqlalchemy.orm import Session
 import logging
+import hashlib
+from redis import Redis
+from app.core.config import settings as app_settings
 
 from app.db.tenant import set_tenant_context
 from app.legacy.auth.rbac import ALL_ROLES, is_valid_role
@@ -43,12 +46,28 @@ def register_user(
     return _issue_tokens(db, user)
 
 
-def login(db: Session, email: str, password: str) -> TokenResponse:
+def login(db: Session, email: str, password: str, ip_address: str | None = None) -> TokenResponse:
+    redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+    rate_key = "gc:auth:login:" + hashlib.sha256(((ip_address or "unknown") + ":" + email.lower()).encode()).hexdigest()
+    try:
+        attempts = redis.incr(rate_key)
+        if attempts == 1:
+            redis.expire(rate_key, 900)
+        if attempts > 10:
+            raise ApiError(429, "RATE_LIMITED", "Muitas tentativas de login. Tente novamente em 15 minutos.")
+    finally:
+        redis.close()
     user = UserRepository(db).get_by_email(email)
     if user is None or not verify_password(password, user.password_hash):
         raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
     if not user.active:
-        raise ApiError(401, "UNAUTHORIZED", "Usuário inativo")
+        raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
+    try:
+        redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+        redis.delete(rate_key)
+        redis.close()
+    except Exception:
+        pass
     return _issue_tokens(db, user)
 
 
