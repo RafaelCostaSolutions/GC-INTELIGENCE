@@ -1,6 +1,6 @@
 """Low-cardinality Prometheus metrics for HTTP traffic."""
 import time
-from starlette.types import RequestResponseEndpoint
+from collections.abc import Awaitable, Callable
 
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -23,7 +23,7 @@ HTTP_DURATION = Histogram(
 
 def instrument_app(app: FastAPI) -> None:
     @app.middleware("http")
-    async def collect_http_metrics(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    async def collect_http_metrics(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         started = time.perf_counter()
         status = "500"
         try:
