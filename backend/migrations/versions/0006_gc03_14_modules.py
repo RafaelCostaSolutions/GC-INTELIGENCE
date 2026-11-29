@@ -80,6 +80,7 @@ def upgrade():
         sa.Column("name", sa.String(120), nullable=False),
         sa.Column("url", sa.String(1000), nullable=False),
         sa.Column("secret_hash", sa.String(64), nullable=False),
+        sa.Column("secret_encrypted", sa.Text(), nullable=False),
         sa.Column("events", sa.JSON(), nullable=False),
         sa.Column("active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
