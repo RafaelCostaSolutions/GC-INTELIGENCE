@@ -87,7 +87,7 @@ def me(user: User = Depends(get_current_user)):
 
 # ---------- FINANCE (GC-4) ----------
 
-@router.get("/finance/summary", response_model=FinanceSummary)
+@router.get("/finance/summary-legacy", response_model=FinanceSummary)
 def finance_summary(
     hospital_id: int = Depends(current_hospital),
     user: User = Depends(require_permission(Permission.FINANCE_READ.value)),
