@@ -31,6 +31,8 @@ def readiness() -> dict[str, str]:
                 if role[0] or role[1]:
                     raise HTTPException(status_code=503, detail="database_role_bypasses_rls")
         dependencies["database"] = "ok"
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail="database_unavailable") from exc
 

@@ -92,12 +92,15 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, error: Exception):
-        logger.exception(
+        # Do not serialize exception messages or tracebacks: database/validation
+        # exceptions may embed patient data, SQL parameters, or filesystem paths.
+        logger.error(
             "Unhandled application exception",
             extra={
                 "request_id": getattr(request.state, "request_id", None),
                 "method": request.method,
                 "path": request.url.path,
+                "error_type": type(error).__name__,
             },
         )
         return error_response(
