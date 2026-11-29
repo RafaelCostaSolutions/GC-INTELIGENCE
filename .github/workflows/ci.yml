@@ -121,6 +121,10 @@ jobs:
         working-directory: backend
         run: pip install -r requirements.txt
 
+      - name: Validar migrations no PostgreSQL
+        working-directory: backend
+        run: alembic upgrade head
+
       - name: Lint do back-end
         working-directory: backend
         run: ruff check app tests migrations

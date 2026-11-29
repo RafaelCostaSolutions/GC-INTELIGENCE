@@ -128,6 +128,9 @@ async def upload_laudo(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.LAB_WRITE.value)),
 ):
+    if patient_id is not None and PatientRepository(db, hospital_id).get(patient_id) is None:
+        raise ApiError(404, "NOT_FOUND", "Paciente não encontrado")
+
     allowed_types = {"application/pdf", "image/png", "image/jpeg", "text/plain", "application/octet-stream"}
     if file.content_type not in allowed_types:
         raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Tipo de arquivo não permitido")
@@ -146,9 +149,6 @@ async def upload_laudo(
         if code == "too_large":
             raise ApiError(400, "BAD_REQUEST", "Arquivo excede o tamanho máximo permitido")
         raise ApiError(400, "BAD_REQUEST", "Falha ao salvar o arquivo")
-
-    if patient_id is not None and PatientRepository(db, hospital_id).get(patient_id) is None:
-        raise ApiError(404, "NOT_FOUND", "Paciente não encontrado")
 
     row = LaudoFileRepository(db, hospital_id).create(
         uploaded_by=user.id,

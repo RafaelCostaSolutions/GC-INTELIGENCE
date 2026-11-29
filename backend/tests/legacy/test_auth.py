@@ -8,7 +8,7 @@ Criteria:
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 
 from app.legacy.infra.sqlalchemy.config.settings import settings
 from app.main import app
