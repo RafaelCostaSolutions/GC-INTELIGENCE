@@ -21,3 +21,38 @@ def record_audit(
     db.add(event)
     db.flush()
     return event
+
+
+# Capture tenant-scoped ORM mutations without copying clinical/financial values.
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session as OrmSession
+
+
+@event.listens_for(OrmSession, "before_flush")
+def _audit_orm_mutations(session, flush_context, instances):
+    actor_id = session.info.get("actor_user_id")
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        if isinstance(obj, AuditEvent) or obj.__class__.__name__ in {"FinanceTransaction", "RolePermissionGrant"}:
+            continue
+        tenant_id = getattr(obj, "hospital_id", None) or session.info.get("hospital_id")
+        if not tenant_id:
+            continue
+        state = inspect(obj)
+        if obj in session.new:
+            action = "record.created"
+            changed = [column.key for column in state.mapper.column_attrs if column.key not in {"password_hash", "signature", "token_hash"}]
+        elif obj in session.deleted:
+            action = "record.deleted"
+            changed = [column.key for column in state.mapper.column_attrs if column.key not in {"password_hash", "signature", "token_hash"}]
+        else:
+            changed = [attr.key for attr in state.attrs if attr.history.has_changes() and attr.key not in {"password_hash", "signature", "token_hash"}]
+            if not changed:
+                continue
+            action = "record.updated"
+        session.add(AuditEvent(
+            hospital_id=tenant_id, actor_user_id=actor_id, action=action,
+            resource_type=obj.__class__.__name__.lower(),
+            resource_id=str(getattr(obj, "id", "")) or None,
+            before_data={"changed_fields": changed} if action != "record.created" else None,
+            after_data={"changed_fields": changed} if action != "record.deleted" else None,
+        ))
