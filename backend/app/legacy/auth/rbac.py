@@ -12,6 +12,9 @@ from typing import Callable, Set
 from fastapi import Depends
 
 from app.legacy.auth.deps import get_current_user
+from app.db.session import get_db
+from app.modules.models import RolePermissionGrant
+from sqlalchemy.orm import Session
 from app.legacy.errors import ApiError
 from app.legacy.infra.sqlalchemy.models.models import User
 
