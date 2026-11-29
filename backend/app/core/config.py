@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     def validate_production_secret(
         cls, value: SecretStr, info: ValidationInfo
     ) -> SecretStr:
-        if info.data.get("environment") == "production" and len(value.get_secret_value()) < 32:
+        if info.data and info.data.get("environment") == "production" and len(value.get_secret_value()) < 32:
             raise ValueError("SECRET_KEY must contain at least 32 characters in production")
         return value
 
