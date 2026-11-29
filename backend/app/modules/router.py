@@ -1,0 +1,223 @@
+"""GC-03/04/11/12/13/14 API modules."""
+from __future__ import annotations
+import csv
+import hashlib
+import hmac
+import io
+import secrets
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from typing import Literal
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field, HttpUrl
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.legacy.auth.deps import current_hospital, get_current_user
+from app.legacy.auth.rbac import Permission, require_permission, require_roles, Role
+from app.legacy.errors import ApiError, not_found
+from app.legacy.infra.sqlalchemy.models.models import User
+from app.modules.audit import record_audit
+from app.modules.models import (
+    AuditEvent, FinanceTransaction, IntegrationEvent, ReportJob,
+    RolePermissionGrant, WebhookEndpoint,
+)
+
+router = APIRouter()
+
+
+class FinanceCreate(BaseModel):
+    kind: Literal["income", "expense"]
+    description: str = Field(min_length=2, max_length=240)
+    category: str = Field(min_length=1, max_length=80)
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    due_date: date
+    status: Literal["pending", "paid", "cancelled", "overdue"] = "pending"
+    reference: str | None = Field(default=None, max_length=120)
+    notes: str | None = None
+
+
+class FinanceUpdate(BaseModel):
+    description: str | None = Field(default=None, min_length=2, max_length=240)
+    category: str | None = Field(default=None, max_length=80)
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+    due_date: date | None = None
+    status: Literal["pending", "paid", "cancelled", "overdue"] | None = None
+    reference: str | None = Field(default=None, max_length=120)
+    notes: str | None = None
+
+
+class PermissionUpdate(BaseModel):
+    role: str = Field(min_length=2, max_length=30)
+    permission: str = Field(min_length=3, max_length=80)
+    granted: bool
+
+
+class ReportRequest(BaseModel):
+    report_type: Literal["finance_transactions", "audit_events"]
+    format: Literal["csv"] = "csv"
+    date_from: date | None = None
+    date_to: date | None = None
+
+
+class WebhookCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    url: HttpUrl
+    events: list[str] = Field(min_length=1, max_length=30)
+
+
+@router.get("/finance/transactions")
+def list_finance(
+    date_from: date | None = None, date_to: date | None = None,
+    kind: Literal["income", "expense"] | None = None,
+    status: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.FINANCE_READ.value)),
+):
+    q = db.query(FinanceTransaction).filter(FinanceTransaction.hospital_id == tenant)
+    if date_from: q = q.filter(FinanceTransaction.due_date >= date_from)
+    if date_to: q = q.filter(FinanceTransaction.due_date <= date_to)
+    if kind: q = q.filter(FinanceTransaction.kind == kind)
+    if status: q = q.filter(FinanceTransaction.status == status)
+    return {"items": q.order_by(FinanceTransaction.due_date.desc()).offset(offset).limit(limit).all(), "limit": limit, "offset": offset}
+
+
+@router.post("/finance/transactions", status_code=201)
+def create_finance(
+    body: FinanceCreate, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.FINANCE_WRITE.value)),
+):
+    row = FinanceTransaction(hospital_id=tenant, created_by=user.id, **body.model_dump())
+    if row.status == "paid": row.paid_at = datetime.now(timezone.utc)
+    db.add(row); db.flush()
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.created", resource_type="finance_transaction", resource_id=row.id, after_data={"kind": row.kind, "amount": str(row.amount), "status": row.status}, request=request)
+    db.commit(); db.refresh(row)
+    return row
+
+
+@router.patch("/finance/transactions/{transaction_id}")
+def update_finance(
+    transaction_id: int, body: FinanceUpdate, request: Request,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.FINANCE_WRITE.value)),
+):
+    row = db.query(FinanceTransaction).filter_by(id=transaction_id, hospital_id=tenant).first()
+    if row is None: raise not_found("Lançamento financeiro")
+    before = {"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status}
+    changes = body.model_dump(exclude_unset=True)
+    for key, value in changes.items(): setattr(row, key, value)
+    if row.status == "paid" and row.paid_at is None: row.paid_at = datetime.now(timezone.utc)
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={k: str(getattr(row, k)) for k in changes}, request=request)
+    db.commit(); db.refresh(row)
+    return row
+
+
+@router.get("/finance/summary")
+def finance_summary(
+    date_from: date | None = None, date_to: date | None = None,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.FINANCE_READ.value)),
+):
+    q = db.query(FinanceTransaction).filter(FinanceTransaction.hospital_id == tenant, FinanceTransaction.status == "paid")
+    if date_from: q = q.filter(FinanceTransaction.due_date >= date_from)
+    if date_to: q = q.filter(FinanceTransaction.due_date <= date_to)
+    rows = q.all()
+    income = sum((r.amount for r in rows if r.kind == "income"), Decimal("0"))
+    expense = sum((r.amount for r in rows if r.kind == "expense"), Decimal("0"))
+    return {"hospital_id": tenant, "revenue": income, "expenses": expense, "balance": income-expense, "currency": "BRL"}
+
+
+@router.get("/admin/permissions")
+def list_permissions(
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.ADMIN.value)),
+):
+    return db.query(RolePermissionGrant).filter_by(hospital_id=tenant).order_by(RolePermissionGrant.role, RolePermissionGrant.permission).all()
+
+
+@router.put("/admin/permissions")
+def set_permission(
+    body: PermissionUpdate, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value)),
+):
+    row = db.query(RolePermissionGrant).filter_by(hospital_id=tenant, role=body.role, permission=body.permission).first()
+    before = {"granted": row.granted} if row else None
+    if row is None:
+        row = RolePermissionGrant(hospital_id=tenant, role=body.role, permission=body.permission, updated_by=user.id, granted=body.granted)
+        db.add(row)
+    else:
+        row.granted = body.granted; row.updated_by = user.id; row.updated_at = datetime.now(timezone.utc)
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="rbac.permission.updated", resource_type="role_permission", resource_id=f"{body.role}:{body.permission}", before_data=before, after_data={"granted": body.granted}, request=request)
+    db.commit(); db.refresh(row)
+    return row
+
+
+@router.get("/audit/events")
+def list_audit(
+    date_from: datetime | None = None, date_to: datetime | None = None,
+    resource_type: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.ADMIN.value, Role.GESTOR.value)),
+):
+    q = db.query(AuditEvent).filter(AuditEvent.hospital_id == tenant)
+    if date_from: q = q.filter(AuditEvent.created_at >= date_from)
+    if date_to: q = q.filter(AuditEvent.created_at <= date_to)
+    if resource_type: q = q.filter(AuditEvent.resource_type == resource_type)
+    return q.order_by(AuditEvent.created_at.desc()).offset(offset).limit(limit).all()
+
+
+@router.post("/reports", status_code=202)
+def request_report(
+    body: ReportRequest, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
+):
+    filters = {"date_from": body.date_from.isoformat() if body.date_from else None, "date_to": body.date_to.isoformat() if body.date_to else None}
+    job = ReportJob(hospital_id=tenant, report_type=body.report_type, format=body.format, filters=filters, requested_by=user.id, status="queued")
+    db.add(job); db.flush()
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="report.requested", resource_type="report_job", resource_id=job.id, after_data={"report_type": body.report_type, "format": body.format}, request=request)
+    db.commit(); db.refresh(job)
+    return {"id": job.id, "status": job.status, "message": "Solicitação registrada. A geração assíncrona requer worker configurado."}
+
+
+@router.get("/reports/{job_id}")
+def get_report(
+    job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
+):
+    job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
+    if job is None: raise not_found("Relatório")
+    return job
+
+
+@router.post("/integrations/webhooks", status_code=201)
+def create_webhook(
+    body: WebhookCreate, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value)),
+):
+    parsed = urlparse(str(body.url))
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ApiError(422, "VALIDATION_ERROR", "Webhook deve usar HTTPS")
+    secret = secrets.token_urlsafe(32)
+    row = WebhookEndpoint(hospital_id=tenant, name=body.name, url=str(body.url), secret_hash=hashlib.sha256(secret.encode()).hexdigest(), events=body.events, created_by=user.id)
+    db.add(row); db.flush()
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.webhook.created", resource_type="webhook_endpoint", resource_id=row.id, after_data={"name": row.name, "events": row.events}, request=request)
+    db.commit(); db.refresh(row)
+    return {"id": row.id, "name": row.name, "url": row.url, "events": row.events, "signing_secret": secret, "warning": "Guarde este segredo agora; ele não será exibido novamente."}
+
+
+@router.post("/integrations/events", status_code=202)
+def enqueue_integration_event(
+    event_type: str, payload: dict, request: Request,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.ADMIN.value, Role.GESTOR.value)),
+):
+    if len(event_type) > 120 or len(payload) > 100:
+        raise ApiError(422, "VALIDATION_ERROR", "Evento ou payload excede os limites")
+    row = IntegrationEvent(hospital_id=tenant, event_type=event_type, payload=payload)
+    db.add(row); db.flush()
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.event.queued", resource_type="integration_event", resource_id=row.id, after_data={"event_type": event_type}, request=request)
+    db.commit(); db.refresh(row)
+    return {"id": row.id, "status": row.status}
