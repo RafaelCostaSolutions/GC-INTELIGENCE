@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -54,8 +54,8 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-def login(body: LoginRequest, db: Session = Depends(get_db)):
-    return auth_service.login(db, body.email, body.password)
+def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    return auth_service.login(db, body.email, body.password, request.client.host if request.client else None)
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
