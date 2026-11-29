@@ -124,6 +124,10 @@ jobs:
         working-directory: backend
         run: ruff check app tests migrations
 
+      - name: Verificação estática de tipos
+        working-directory: backend
+        run: mypy app
+
       - name: Rodar testes
         working-directory: backend
         run: python -m pytest -v
