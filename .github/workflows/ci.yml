@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   build:
     name: Build & Typecheck
@@ -19,15 +23,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Detect front-end changes
+        id: changes
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            frontend:
+              - 'src/**/*.ts'
+              - 'src/**/*.tsx'
+              - 'src/**/*.css'
+              - 'src/assets/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'index.html'
+              - 'vite.config.ts'
+              - 'tsconfig*.json'
+              - 'tailwind.config.js'
+              - 'postcss.config.js'
+              - 'Gottcured+Home+Limpa.tar.gz'
+
       - name: Setup Node.js
+        if: steps.changes.outputs.frontend == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Install dependencies
+        if: steps.changes.outputs.frontend == 'true'
         run: npm install
 
       - name: Extract source from tarball (temporary)
+        if: steps.changes.outputs.frontend == 'true'
         run: |
           if [ ! -f src/App.tsx ]; then
             echo "App.tsx missing — extracting from Gottcured+Home+Limpa.tar.gz"
@@ -35,19 +61,21 @@ jobs:
             mkdir -p src/assets
             mv -f App.tsx src/ 2>/dev/null || true
             mv -f assets/* src/assets/ 2>/dev/null || true
-            # Fix logo import path if still pointing to container path
             if grep -q 'container:///' src/App.tsx 2>/dev/null; then
               sed -i 's|container:///mnt/data/src/assets/|./assets/|g' src/App.tsx
             fi
           fi
 
       - name: Typecheck
+        if: steps.changes.outputs.frontend == 'true'
         run: npx tsc --noEmit
 
       - name: Build
+        if: steps.changes.outputs.frontend == 'true'
         run: npm run build
 
       - name: Upload build artifact
+        if: steps.changes.outputs.frontend == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: dist
