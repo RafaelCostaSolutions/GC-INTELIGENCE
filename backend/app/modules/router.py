@@ -159,7 +159,7 @@ def finance_summary(
     rows = q.all()
     income = sum((r.amount for r in rows if r.kind == "income"), Decimal("0"))
     expense = sum((r.amount for r in rows if r.kind == "expense"), Decimal("0"))
-    return {"hospital_id": tenant, "revenue": income, "expenses": expense, "balance": income-expense, "currency": "BRL"}
+    return {"hospital_id": tenant, "revenue": income, "expenses": expense, "balance": income-expense, "currency": "BRL", "receita_mes": income, "despesa_mes": expense, "margem": income-expense}
 
 
 @router.get("/admin/users")
