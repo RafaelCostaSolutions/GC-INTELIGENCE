@@ -1,4 +1,5 @@
-"""SMTP delivery for password recovery; no token is logged."""
+"""SMTP delivery for password recovery
+no token is logged."""
 import os
 import smtplib
 from email.message import EmailMessage
@@ -25,10 +26,12 @@ def send_password_reset_email(recipient: str, token: str) -> None:
     )
     if port == 465:
         with smtplib.SMTP_SSL(host, port, timeout=10) as smtp:
-            if username: smtp.login(username, password or "")
+            if username:
+                smtp.login(username, password or "")
             smtp.send_message(message)
     else:
         with smtplib.SMTP(host, port, timeout=10) as smtp:
             smtp.starttls()
-            if username: smtp.login(username, password or "")
+            if username:
+                smtp.login(username, password or "")
             smtp.send_message(message)
