@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,7 +31,9 @@ class Settings(BaseSettings):
 
     @field_validator("secret_key")
     @classmethod
-    def validate_production_secret(cls, value: SecretStr, info):
+    def validate_production_secret(
+        cls, value: SecretStr, info: ValidationInfo
+    ) -> SecretStr:
         if info.data.get("environment") == "production" and len(value.get_secret_value()) < 32:
             raise ValueError("SECRET_KEY must contain at least 32 characters in production")
         return value
