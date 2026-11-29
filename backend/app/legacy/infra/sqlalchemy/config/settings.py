@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+
 from app.core.config import settings as app_settings
 
 settings = SimpleNamespace(
@@ -14,7 +15,10 @@ settings = SimpleNamespace(
     max_upload_bytes=app_settings.max_upload_bytes,
     signing_key=(
         app_settings.signing_key.get_secret_value()
-        if app_settings.signing_key
-        else app_settings.secret_key.get_secret_value()
+        if app_settings.signing_key else None
     ),
+    s3_enabled=app_settings.s3_enabled,
+    s3_endpoint_url=app_settings.s3_endpoint_url,
+    s3_bucket=app_settings.s3_bucket,
+    s3_region=app_settings.s3_region,
 )
