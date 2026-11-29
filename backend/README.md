@@ -10,7 +10,7 @@ Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, 
 
 1. Copie `.env.example` para `.env`.
 2. Configure `SECRET_KEY` e `SIGNING_KEY` diferentes.
-3. Inicie dependências: `docker compose up -d db redis` (o Postgres cria a role de runtime `gc_app`, sem `BYPASSRLS`).
+3. Inicie dependências: `docker compose up -d db redis` (em volume novo, o Postgres cria a role de runtime `gc_app`, sem `BYPASSRLS`). Se já existir um volume `pgdata` anterior, aplique a criação/atualização da role com `docker compose exec -T db psql -U postgres -d gc_intelligence -f /docker-entrypoint-initdb.d/01-roles.sql`.
 4. Instale `pip install -r requirements.txt`.
 5. Aplique o schema com `docker compose --profile tools run --rm migrate`. Esse serviço usa a credencial de migração; o container da API não recebe essa credencial.
 6. Inicie `uvicorn app.main:app --reload`.
