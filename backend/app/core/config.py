@@ -8,11 +8,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "GC Intelligence API"
-    environment: Literal["development", "test", "staging", "production"] = "development"
-    api_v1_prefix: str = "/api/v1"
+    app_name: str = Field(default="GC Intelligence API", validation_alias="APP_NAME")
+    environment: Literal["development", "test", "staging", "production"] = Field(
+        default="development", validation_alias="APP_ENV"
+    )
+    api_v1_prefix: str = Field(default="/api/v1", validation_alias="API_V1_PREFIX")
     database_url: str = Field(
-        default="postgresql+psycopg://gc_user:gc_password@localhost:5432/gc_intelligence",
+        default="postgresql+psycopg://postgres:postgres@localhost:5432/gc_intelligence",
         validation_alias="DATABASE_URL",
     )
     secret_key: SecretStr = Field(
