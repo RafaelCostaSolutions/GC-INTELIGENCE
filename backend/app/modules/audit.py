@@ -1,6 +1,7 @@
 """Tenant-scoped, append-only audit event writer."""
 from fastapi import Request
-from sqlalchemy.orm import Session
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session, Session as OrmSession
 from app.modules.models import AuditEvent
 
 
@@ -24,9 +25,6 @@ def record_audit(
 
 
 # Capture tenant-scoped ORM mutations without copying clinical/financial values.
-from sqlalchemy import event, inspect
-from sqlalchemy.orm import Session as OrmSession
-
 
 @event.listens_for(OrmSession, "before_flush")
 def _audit_orm_mutations(session, flush_context, instances):
