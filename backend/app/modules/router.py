@@ -96,10 +96,14 @@ def list_finance(
     user: User = Depends(require_permission(Permission.FINANCE_READ.value)),
 ):
     q = db.query(FinanceTransaction).filter(FinanceTransaction.hospital_id == tenant)
-    if date_from: q = q.filter(FinanceTransaction.due_date >= date_from)
-    if date_to: q = q.filter(FinanceTransaction.due_date <= date_to)
-    if kind: q = q.filter(FinanceTransaction.kind == kind)
-    if status: q = q.filter(FinanceTransaction.status == status)
+    if date_from:
+        q = q.filter(FinanceTransaction.due_date >= date_from)
+    if date_to:
+        q = q.filter(FinanceTransaction.due_date <= date_to)
+    if kind:
+        q = q.filter(FinanceTransaction.kind == kind)
+    if status:
+        q = q.filter(FinanceTransaction.status == status)
     return {"items": q.order_by(FinanceTransaction.due_date.desc()).offset(offset).limit(limit).all(), "limit": limit, "offset": offset}
 
 
@@ -109,10 +113,13 @@ def create_finance(
     db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.FINANCE_WRITE.value)),
 ):
     row = FinanceTransaction(hospital_id=tenant, created_by=user.id, **body.model_dump())
-    if row.status == "paid": row.paid_at = datetime.now(timezone.utc)
-    db.add(row); db.flush()
+    if row.status == "paid":
+        row.paid_at = datetime.now(timezone.utc)
+    db.add(row)
+    db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.created", resource_type="finance_transaction", resource_id=row.id, after_data={"kind": row.kind, "amount": str(row.amount), "status": row.status}, request=request)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -123,13 +130,17 @@ def update_finance(
     user: User = Depends(require_permission(Permission.FINANCE_WRITE.value)),
 ):
     row = db.query(FinanceTransaction).filter_by(id=transaction_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Lançamento financeiro")
+    if row is None:
+        raise not_found("Lançamento financeiro")
     before = {"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status}
     changes = body.model_dump(exclude_unset=True)
-    for key, value in changes.items(): setattr(row, key, value)
-    if row.status == "paid" and row.paid_at is None: row.paid_at = datetime.now(timezone.utc)
+    for key, value in changes.items():
+        setattr(row, key, value)
+    if row.status == "paid" and row.paid_at is None:
+        row.paid_at = datetime.now(timezone.utc)
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={k: str(getattr(row, k)) for k in changes}, request=request)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -140,8 +151,10 @@ def finance_summary(
     user: User = Depends(require_permission(Permission.FINANCE_READ.value)),
 ):
     q = db.query(FinanceTransaction).filter(FinanceTransaction.hospital_id == tenant, FinanceTransaction.status == "paid")
-    if date_from: q = q.filter(FinanceTransaction.due_date >= date_from)
-    if date_to: q = q.filter(FinanceTransaction.due_date <= date_to)
+    if date_from:
+        q = q.filter(FinanceTransaction.due_date >= date_from)
+    if date_to:
+        q = q.filter(FinanceTransaction.due_date <= date_to)
     rows = q.all()
     income = sum((r.amount for r in rows if r.kind == "income"), Decimal("0"))
     expense = sum((r.amount for r in rows if r.kind == "expense"), Decimal("0"))
@@ -154,27 +167,36 @@ def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(ge
 
 @router.post("/admin/users", status_code=201)
 def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
-    if not is_valid_role(body.role): raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    if not is_valid_role(body.role):
+        raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
     email = body.email.strip().lower()
-    if db.query(User).filter_by(email=email).first(): raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
+    if db.query(User).filter_by(email=email).first():
+        raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
     row = User(hospital_id=tenant, name=body.name.strip(), email=email, password_hash=hash_password(body.password), role=body.role, active=True)
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.created", resource_type="user", resource_id=row.id, after_data={"role": row.role, "active": row.active}, request=request)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return UserOut.model_validate(row)
 
 @router.patch("/admin/users/{user_id}")
 def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
     row = db.query(User).filter_by(id=user_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Usuário")
-    if row.id == user.id and body.active is False: raise ApiError(409, "CONFLICT", "Não é permitido desativar a própria conta")
+    if row is None:
+        raise not_found("Usuário")
+    if row.id == user.id and body.active is False:
+        raise ApiError(409, "CONFLICT", "Não é permitido desativar a própria conta")
     changes = body.model_dump(exclude_unset=True)
-    if "role" in changes and changes["role"] is not None and not is_valid_role(changes["role"]): raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    if "role" in changes and changes["role"] is not None and not is_valid_role(changes["role"]):
+        raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
     before = {"role": row.role, "active": row.active}
     for key, value in changes.items():
-        if value is not None: setattr(row, key, value)
+        if value is not None:
+            setattr(row, key, value)
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.updated", resource_type="user", resource_id=row.id, before_data=before, after_data={"role": row.role, "active": row.active}, request=request)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 @router.get("/admin/permissions")
@@ -198,9 +220,12 @@ def set_permission(
         row = RolePermissionGrant(hospital_id=tenant, role=body.role, permission=body.permission, updated_by=user.id, granted=body.granted)
         db.add(row)
     else:
-        row.granted = body.granted; row.updated_by = user.id; row.updated_at = datetime.now(timezone.utc)
+        row.granted = body.granted
+        row.updated_by = user.id
+        row.updated_at = datetime.now(timezone.utc)
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="rbac.permission.updated", resource_type="role_permission", resource_id=f"{body.role}:{body.permission}", before_data=before, after_data={"granted": body.granted}, request=request)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -212,9 +237,12 @@ def list_audit(
     user: User = Depends(require_permission(Permission.AUDIT_READ.value)),
 ):
     q = db.query(AuditEvent).filter(AuditEvent.hospital_id == tenant)
-    if date_from: q = q.filter(AuditEvent.created_at >= date_from)
-    if date_to: q = q.filter(AuditEvent.created_at <= date_to)
-    if resource_type: q = q.filter(AuditEvent.resource_type == resource_type)
+    if date_from:
+        q = q.filter(AuditEvent.created_at >= date_from)
+    if date_to:
+        q = q.filter(AuditEvent.created_at <= date_to)
+    if resource_type:
+        q = q.filter(AuditEvent.resource_type == resource_type)
     return q.order_by(AuditEvent.created_at.desc()).offset(offset).limit(limit).all()
 
 
@@ -222,34 +250,47 @@ def list_audit(
 def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value))):
     from fastapi.responses import Response
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
-    if job is None: raise not_found("Relatório")
-    if job.report_type == "audit_events" and Permission.AUDIT_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para exportar auditoria")
-    if job.report_type == "finance_transactions" and Permission.FINANCE_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para exportar dados financeiros")
+    if job is None:
+        raise not_found("Relatório")
+    if job.report_type == "audit_events" and Permission.AUDIT_READ.value not in effective_permissions(user, db):
+        raise ApiError(403, "FORBIDDEN", "Sem permissão para exportar auditoria")
+    if job.report_type == "finance_transactions" and Permission.FINANCE_READ.value not in effective_permissions(user, db):
+        raise ApiError(403, "FORBIDDEN", "Sem permissão para exportar dados financeiros")
     filters = job.filters or {}
     date_from = date.fromisoformat(filters["date_from"]) if filters.get("date_from") else None
     date_to = date.fromisoformat(filters["date_to"]) if filters.get("date_to") else None
     if job.report_type == "finance_transactions":
         headers = ["id", "kind", "description", "category", "amount_brl", "due_date", "status", "reference"]
         query = db.query(FinanceTransaction).filter_by(hospital_id=tenant)
-        if date_from: query = query.filter(FinanceTransaction.due_date >= date_from)
-        if date_to: query = query.filter(FinanceTransaction.due_date <= date_to)
+        if date_from:
+            query = query.filter(FinanceTransaction.due_date >= date_from)
+        if date_to:
+            query = query.filter(FinanceTransaction.due_date <= date_to)
         rows = [[r.id, r.kind, r.description, r.category, str(r.amount), r.due_date.isoformat(), r.status, r.reference or ""] for r in query.order_by(FinanceTransaction.due_date).limit(5000).all()]
     else:
         headers = ["id", "created_at", "actor_user_id", "action", "resource_type", "resource_id", "request_id"]
         query = db.query(AuditEvent).filter_by(hospital_id=tenant)
-        if date_from: query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=timezone.utc))
-        if date_to: query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=timezone.utc))
+        if date_from:
+            query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=timezone.utc))
+        if date_to:
+            query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=timezone.utc))
         rows = [[r.id, r.created_at.isoformat() if r.created_at else "", r.actor_user_id or "", r.action, r.resource_type, r.resource_id or "", r.request_id or ""] for r in query.order_by(AuditEvent.created_at).limit(5000).all()]
     safe_rows = [[("'" + str(v)) if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v for v in row] for row in rows]
     if job.format == "xlsx":
         from io import BytesIO
         from openpyxl import Workbook
         from openpyxl.styles import Font
-        workbook = Workbook(); sheet = workbook.active; sheet.title = "GC Intelligence"
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "GC Intelligence"
         sheet.append(headers)
-        for cell in sheet[1]: cell.font = Font(bold=True)
-        for row in safe_rows: sheet.append(row)
-        stream = BytesIO(); workbook.save(stream); data = stream.getvalue()
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for row in safe_rows:
+            sheet.append(row)
+        stream = BytesIO()
+        workbook.save(stream)
+        data = stream.getvalue()
         media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         extension = "xlsx"
     elif job.format == "pdf":
@@ -258,30 +299,47 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         from reportlab.lib.pagesizes import A4, landscape
         from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
         from reportlab.lib.styles import getSampleStyleSheet
-        stream = BytesIO(); document = SimpleDocTemplate(stream, pagesize=landscape(A4), title="Relatório GC Intelligence")
+        stream = BytesIO()
+        document = SimpleDocTemplate(stream, pagesize=landscape(A4), title="Relatório GC Intelligence")
         table = Table([headers] + [[str(v) for v in row] for row in safe_rows], repeatRows=1)
         table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#263445")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
         document.build([Paragraph("GC Intelligence — Relatório", getSampleStyleSheet()["Title"]), table])
-        data = stream.getvalue(); media_type = "application/pdf"; extension = "pdf"
+        data = stream.getvalue()
+        media_type = "application/pdf"
+        extension = "pdf"
     else:
-        output = io.StringIO(); writer = csv.writer(output); writer.writerow(headers); writer.writerows(safe_rows)
-        data = output.getvalue().encode("utf-8-sig"); media_type = "text/csv; charset=utf-8"; extension = "csv"
-    job.status = "completed"; job.completed_at = datetime.now(timezone.utc); db.commit()
-    return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + "." + extension})
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(headers)
+        writer.writerows(safe_rows)
+        data = output.getvalue().encode("utf-8-sig")
+        media_type = "text/csv
+        charset=utf-8"
+        extension = "csv"
+    job.status = "completed"
+    job.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment
+    filename=gc-report-" + str(job.id) + "." + extension})
 
 @router.post("/reports", status_code=202)
 def request_report(
     body: ReportRequest, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
 ):
-    if body.report_type == "audit_events" and Permission.AUDIT_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para relatórios de auditoria")
-    if body.report_type == "finance_transactions" and Permission.FINANCE_READ.value not in effective_permissions(user, db): raise ApiError(403, "FORBIDDEN", "Sem permissão para relatórios financeiros")
-    if body.date_from and body.date_to and body.date_from > body.date_to: raise ApiError(422, "VALIDATION_ERROR", "Período inválido")
+    if body.report_type == "audit_events" and Permission.AUDIT_READ.value not in effective_permissions(user, db):
+        raise ApiError(403, "FORBIDDEN", "Sem permissão para relatórios de auditoria")
+    if body.report_type == "finance_transactions" and Permission.FINANCE_READ.value not in effective_permissions(user, db):
+        raise ApiError(403, "FORBIDDEN", "Sem permissão para relatórios financeiros")
+    if body.date_from and body.date_to and body.date_from > body.date_to:
+        raise ApiError(422, "VALIDATION_ERROR", "Período inválido")
     filters = {"date_from": body.date_from.isoformat() if body.date_from else None, "date_to": body.date_to.isoformat() if body.date_to else None}
     job = ReportJob(hospital_id=tenant, report_type=body.report_type, format=body.format, filters=filters, requested_by=user.id, status="queued")
-    db.add(job); db.flush()
+    db.add(job)
+    db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="report.requested", resource_type="report_job", resource_id=job.id, after_data={"report_type": body.report_type, "format": body.format}, request=request)
-    db.commit(); db.refresh(job)
+    db.commit()
+    db.refresh(job)
     return {"id": job.id, "status": job.status, "message": "Solicitação registrada. Faça o download para gerar o arquivo."}
 
 
@@ -291,7 +349,8 @@ def get_report(
     user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
 ):
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
-    if job is None: raise not_found("Relatório")
+    if job is None:
+        raise not_found("Relatório")
     return job
 
 
@@ -305,10 +364,13 @@ def create_webhook(
         raise ApiError(422, "VALIDATION_ERROR", "Webhook deve usar HTTPS")
     secret = secrets.token_urlsafe(32)
     row = WebhookEndpoint(hospital_id=tenant, name=body.name, url=str(body.url), secret_hash=hashlib.sha256(secret.encode()).hexdigest(), secret_encrypted=encrypt_webhook_secret(secret), events=body.events, created_by=user.id)
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.webhook.created", resource_type="webhook_endpoint", resource_id=row.id, after_data={"name": row.name, "events": row.events}, request=request)
-    db.commit(); db.refresh(row)
-    return {"id": row.id, "name": row.name, "url": row.url, "events": row.events, "signing_secret": secret, "warning": "Guarde este segredo agora; ele não será exibido novamente."}
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "name": row.name, "url": row.url, "events": row.events, "signing_secret": secret, "warning": "Guarde este segredo agora
+    ele não será exibido novamente."}
 
 
 @router.post("/integrations/events", status_code=202)
@@ -323,18 +385,24 @@ def enqueue_integration_event(
     if len(payload) > 100 or len(json.dumps(payload, ensure_ascii=False)) > 65536:
         raise ApiError(422, "VALIDATION_ERROR", "Payload excede o limite de 64 KB")
     row = IntegrationEvent(hospital_id=tenant, event_type=event_type, payload=payload)
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.event.queued", resource_type="integration_event", resource_id=row.id, after_data={"event_type": event_type}, request=request)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     background_tasks.add_task(dispatch_event, row.id, tenant)
     return {"id": row.id, "status": row.status}
 
 @router.post("/integrations/events/{event_id}/retry", status_code=202)
 def retry_integration_event(event_id: int, background_tasks: BackgroundTasks, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
     row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Evento de integração")
-    if row.status == "delivered": raise ApiError(409, "CONFLICT", "Evento já foi entregue")
-    row.status = "queued"; row.last_error_code = None; row.next_attempt_at = None
+    if row is None:
+        raise not_found("Evento de integração")
+    if row.status == "delivered":
+        raise ApiError(409, "CONFLICT", "Evento já foi entregue")
+    row.status = "queued"
+    row.last_error_code = None
+    row.next_attempt_at = None
     db.commit()
     background_tasks.add_task(dispatch_event, row.id, tenant)
     return {"id": row.id, "status": row.status}
