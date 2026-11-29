@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session as OrmSession
 def _audit_orm_mutations(session, flush_context, instances):
     actor_id = session.info.get("actor_user_id")
     for obj in list(session.new) + list(session.dirty) + list(session.deleted):
-        if isinstance(obj, AuditEvent) or obj.__class__.__name__ in {"FinanceTransaction", "RolePermissionGrant"}:
+        if isinstance(obj, AuditEvent) or obj.__class__.__name__ in {"FinanceTransaction", "RolePermissionGrant", "ReportJob", "WebhookEndpoint", "IntegrationEvent"}:
             continue
         tenant_id = getattr(obj, "hospital_id", None) or session.info.get("hospital_id")
         if not tenant_id:
@@ -55,4 +55,7 @@ def _audit_orm_mutations(session, flush_context, instances):
             resource_id=str(getattr(obj, "id", "")) or None,
             before_data={"changed_fields": changed} if action != "record.created" else None,
             after_data={"changed_fields": changed} if action != "record.deleted" else None,
+            request_id=session.info.get("request_id"),
+            ip_address=session.info.get("ip_address"),
+            user_agent=session.info.get("user_agent"),
         ))
