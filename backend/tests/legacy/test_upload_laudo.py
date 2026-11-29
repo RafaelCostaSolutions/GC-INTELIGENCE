@@ -61,7 +61,7 @@ def test_upload_laudo_saves_hash():
 
 def test_sign_uploaded_laudo():
     _, lab_headers, _ = _setup("tecnico_lab", "lab2@teste.com")
-    content = b"PDF fake content for signature test"
+    content = b"%PDF-1.4\nPDF fake content for signature test"
 
     up = client.post(
         "/api/v1/laudos/upload",
