@@ -62,7 +62,7 @@ Abra [http://localhost:5173](http://localhost:5173).
 
 ### GitHub Actions (Build)
 
-- `.github/workflows/ci.yml` → typecheck + build em todo push/PR para `main`
+- `.github/workflows/ci.yml` → valida frontend quando há mudanças nele; no backend executa Ruff, mypy e pytest com PostgreSQL 16 em PRs para `main`
 - Acompanhe: https://github.com/RafaelCostaSolutions/GC-INTELIGENCE/actions
 
 ### Vercel (Deploy)
