@@ -169,6 +169,38 @@ def list_audit(
     return q.order_by(AuditEvent.created_at.desc()).offset(offset).limit(limit).all()
 
 
+@router.get("/reports/{job_id}/download")
+def download_report(
+    job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.REPORTS_READ.value)),
+):
+    from fastapi.responses import StreamingResponse
+    job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
+    if job is None: raise not_found("Relatório")
+    filters = job.filters or {}
+    date_from = date.fromisoformat(filters["date_from"]) if filters.get("date_from") else None
+    date_to = date.fromisoformat(filters["date_to"]) if filters.get("date_to") else None
+    output = io.StringIO()
+    writer = csv.writer(output)
+    if job.report_type == "finance_transactions":
+        writer.writerow(["id", "kind", "description", "category", "amount_brl", "due_date", "status", "reference"])
+        query = db.query(FinanceTransaction).filter_by(hospital_id=tenant)
+        if date_from: query = query.filter(FinanceTransaction.due_date >= date_from)
+        if date_to: query = query.filter(FinanceTransaction.due_date <= date_to)
+        for row in query.order_by(FinanceTransaction.due_date).all():
+            writer.writerow([row.id, row.kind, row.description, row.category, str(row.amount), row.due_date.isoformat(), row.status, row.reference or ""])
+    else:
+        writer.writerow(["id", "created_at", "actor_user_id", "action", "resource_type", "resource_id", "request_id"])
+        query = db.query(AuditEvent).filter_by(hospital_id=tenant)
+        if date_from: query = query.filter(AuditEvent.created_at >= datetime.combine(date_from, datetime.min.time(), tzinfo=timezone.utc))
+        if date_to: query = query.filter(AuditEvent.created_at <= datetime.combine(date_to, datetime.max.time(), tzinfo=timezone.utc))
+        for row in query.order_by(AuditEvent.created_at).all():
+            writer.writerow([row.id, row.created_at.isoformat() if row.created_at else "", row.actor_user_id or "", row.action, row.resource_type, row.resource_id or "", row.request_id or ""])
+    job.status = "completed"; job.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    output.seek(0)
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + ".csv"})
+
 @router.post("/reports", status_code=202)
 def request_report(
     body: ReportRequest, request: Request, tenant: int = Depends(current_hospital),
