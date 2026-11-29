@@ -1,11 +1,11 @@
 """Persistent models for finance, audit, reports, RBAC overrides and integrations."""
-from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, func, true
+from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, func, true
 from app.db.base import Base
 
 
 class RolePermissionGrant(Base):
     __tablename__ = "role_permission_grants"
-    __table_args__ = (Index("ix_role_permission_tenant_role", "hospital_id", "role"),)
+    __table_args__ = (Index("ix_role_permission_tenant_role", "hospital_id", "role"), UniqueConstraint("hospital_id", "role", "permission", name="uq_role_permission_tenant_role_permission"))
     id = Column(Integer, primary_key=True)
     hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False)
     role = Column(String(30), nullable=False)
