@@ -4,6 +4,7 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import settings
 from app.db.base import Base
 from app.legacy.infra.sqlalchemy.models import models  # noqa: F401
+from app.modules import models as gc_module_models  # noqa: F401
 
 config = context.config
 migration_url = settings.migration_database_url or settings.database_url
