@@ -2,7 +2,6 @@
 from __future__ import annotations
 import csv
 import hashlib
-import hmac
 import io
 import secrets
 from datetime import date, datetime, timezone
@@ -12,11 +11,10 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.legacy.auth.deps import current_hospital, get_current_user
+from app.legacy.auth.deps import current_hospital
 from app.legacy.auth.rbac import Permission, require_permission, require_roles, Role, is_valid_role, effective_permissions
 from app.legacy.auth.security import hash_password
 from app.legacy.errors import ApiError, not_found
@@ -211,7 +209,7 @@ def list_audit(
     date_from: datetime | None = None, date_to: datetime | None = None,
     resource_type: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(Role.ADMIN.value, Role.GESTOR.value)),
+    user: User = Depends(require_permission(Permission.AUDIT_READ.value)),
 ):
     q = db.query(AuditEvent).filter(AuditEvent.hospital_id == tenant)
     if date_from: q = q.filter(AuditEvent.created_at >= date_from)
@@ -317,7 +315,7 @@ def create_webhook(
 def enqueue_integration_event(
     body: IntegrationEventRequest, request: Request, background_tasks: BackgroundTasks,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(Role.ADMIN.value, Role.GESTOR.value)),
+    user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
 ):
     import json
     event_type = body.event_type
