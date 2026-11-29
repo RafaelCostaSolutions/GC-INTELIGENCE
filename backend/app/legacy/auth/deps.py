@@ -31,6 +31,8 @@ def _user_from_credentials(
     user = UserRepository(db).get_by_id(user_id)
     if user is None or not user.active:
         return None
+    db.info["actor_user_id"] = user.id
+    db.info["hospital_id"] = user.hospital_id
     return user
 
 
