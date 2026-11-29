@@ -1,5 +1,6 @@
 """Authentication business logic."""
 from sqlalchemy.orm import Session
+import logging
 
 from app.db.tenant import set_tenant_context
 from app.legacy.auth.rbac import ALL_ROLES, is_valid_role
@@ -10,6 +11,7 @@ from app.legacy.infra.sqlalchemy.models.models import User
 from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.user import UserRepository
 from app.legacy.schema.schemas import TokenResponse, UserOut
+from app.modules.mailer import send_password_reset_email
 
 
 def _issue_tokens(db: Session, user: User) -> TokenResponse:
@@ -80,6 +82,10 @@ def forgot_password(db: Session, email: str) -> dict:
     set_tenant_context(db, user.hospital_id)
     raw = new_opaque_token()
     repo.store_reset_token(user.id, user.hospital_id, raw)
+    try:
+        send_password_reset_email(user.email, raw)
+    except Exception as exc:
+        logging.getLogger("gc.auth").warning("Password recovery email delivery unavailable", extra={"error_type": type(exc).__name__})
     return {"message": message, "reset_token": raw if settings.auth_debug else None}
 
 
