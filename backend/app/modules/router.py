@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.legacy.auth.deps import current_hospital, get_current_user
-from app.legacy.auth.rbac import Permission, require_permission, require_roles, Role
+from app.legacy.auth.rbac import Permission, require_permission, require_roles, Role, is_valid_role
+from app.legacy.auth.security import hash_password
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
 from app.modules.audit import record_audit
@@ -49,6 +50,18 @@ class FinanceUpdate(BaseModel):
     status: Literal["pending", "paid", "cancelled", "overdue"] | None = None
     reference: str | None = Field(default=None, max_length=120)
     notes: str | None = None
+
+
+class AdminUserCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+    email: str = Field(min_length=5, max_length=150)
+    password: str = Field(min_length=12, max_length=128)
+    role: str = Field(min_length=2, max_length=30)
+
+
+class AdminUserUpdate(BaseModel):
+    role: str | None = None
+    active: bool | None = None
 
 
 class PermissionUpdate(BaseModel):
@@ -130,6 +143,35 @@ def finance_summary(
     expense = sum((r.amount for r in rows if r.kind == "expense"), Decimal("0"))
     return {"hospital_id": tenant, "revenue": income, "expenses": expense, "balance": income-expense, "currency": "BRL"}
 
+
+@router.get("/admin/users")
+def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+    return db.query(User).filter_by(hospital_id=tenant).order_by(User.id).all()
+
+@router.post("/admin/users", status_code=201)
+def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+    if not is_valid_role(body.role): raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    email = body.email.strip().lower()
+    if db.query(User).filter_by(email=email).first(): raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
+    row = User(hospital_id=tenant, name=body.name.strip(), email=email, password_hash=hash_password(body.password), role=body.role, active=True)
+    db.add(row); db.flush()
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.created", resource_type="user", resource_id=row.id, after_data={"role": row.role, "active": row.active}, request=request)
+    db.commit(); db.refresh(row)
+    return row
+
+@router.patch("/admin/users/{user_id}")
+def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+    row = db.query(User).filter_by(id=user_id, hospital_id=tenant).first()
+    if row is None: raise not_found("Usuário")
+    if row.id == user.id and body.active is False: raise ApiError(409, "CONFLICT", "Não é permitido desativar a própria conta")
+    changes = body.model_dump(exclude_unset=True)
+    if "role" in changes and changes["role"] is not None and not is_valid_role(changes["role"]): raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    before = {"role": row.role, "active": row.active}
+    for key, value in changes.items():
+        if value is not None: setattr(row, key, value)
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.updated", resource_type="user", resource_id=row.id, before_data=before, after_data={"role": row.role, "active": row.active}, request=request)
+    db.commit(); db.refresh(row)
+    return row
 
 @router.get("/admin/permissions")
 def list_permissions(
