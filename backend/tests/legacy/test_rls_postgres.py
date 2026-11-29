@@ -96,3 +96,31 @@ def test_all_tenant_tables_have_forced_rls_and_expected_policies():
                 assert (table, "auth_lookup") in policy_set
     finally:
         engine.dispose()
+
+
+@pytest.mark.skipif(
+    not os.getenv("GC_RLS_TEST_DATABASE_URL"),
+    reason="requires PostgreSQL after role bootstrap and Alembic migrations",
+)
+def test_runtime_role_is_non_privileged_and_has_required_grants():
+    engine = create_engine(os.environ["GC_RLS_TEST_DATABASE_URL"])
+    tenant_tables = (
+        "users", "refresh_tokens", "password_reset_tokens",
+        "patients", "professionals", "laudo_files",
+    )
+    try:
+        with engine.connect() as conn:
+            role = conn.execute(text("""
+                SELECT rolsuper, rolbypassrls
+                FROM pg_roles WHERE rolname = 'gc_app'
+            """)).one()
+            assert role.rolsuper is False
+            assert role.rolbypassrls is False
+            for table in tenant_tables:
+                can_select = conn.execute(
+                    text("SELECT has_table_privilege('gc_app', :table_name, 'SELECT')"),
+                    {"table_name": table},
+                ).scalar_one()
+                assert can_select is True
+    finally:
+        engine.dispose()
