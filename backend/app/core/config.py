@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from functools import lru_cache
 from typing import Literal
 
@@ -42,7 +44,7 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def validate_production_controls(self):
+    def validate_production_controls(self) -> Settings:
         if self.environment == "production":
             if self.signing_key is None or len(self.signing_key.get_secret_value()) < 32:
                 raise ValueError("SIGNING_KEY with at least 32 characters is required in production")

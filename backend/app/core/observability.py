@@ -1,4 +1,7 @@
 """Low-cardinality Prometheus metrics for HTTP traffic."""
+import time
+from starlette.types import RequestResponseEndpoint
+
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from fastapi import FastAPI, HTTPException, Request, Response
 from secrets import compare_digest
@@ -20,9 +23,7 @@ HTTP_DURATION = Histogram(
 
 def instrument_app(app: FastAPI) -> None:
     @app.middleware("http")
-    async def collect_http_metrics(request: Request, call_next):
-        import time
-
+    async def collect_http_metrics(request: Request, call_next: RequestResponseEndpoint) -> Response:
         started = time.perf_counter()
         status = "500"
         try:
@@ -37,7 +38,7 @@ def instrument_app(app: FastAPI) -> None:
 
     if settings.metrics_enabled:
         @app.get("/metrics", include_in_schema=False)
-        def metrics(request: Request):
+        def metrics(request: Request) -> Response:
             supplied = request.headers.get("Authorization", "")
             expected = f"Bearer {settings.metrics_token.get_secret_value()}" if settings.metrics_token else ""
             if not expected or not compare_digest(supplied, expected):
