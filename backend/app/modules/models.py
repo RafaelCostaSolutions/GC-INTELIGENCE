@@ -1,5 +1,5 @@
 """Persistent models for finance, audit, reports, RBAC overrides and integrations."""
-from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, func, true, false
+from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, func, true
 from app.db.base import Base
 
 
