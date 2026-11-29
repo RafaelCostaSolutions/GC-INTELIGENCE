@@ -5,7 +5,7 @@ import hmac
 import ipaddress
 import json
 import socket
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 import httpx
@@ -75,7 +75,7 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
             event.last_error_code = None
         else:
             event.status = "failed"
-            event.next_attempt_at = datetime.now(timezone.utc) + timedelta(minutes=min(2 ** min(event.attempts, 8), 240))
+            event.next_attempt_at = datetime.now(UTC) + timedelta(minutes=min(2 ** min(event.attempts, 8), 240))
         db.commit()
     finally:
         db.close()
