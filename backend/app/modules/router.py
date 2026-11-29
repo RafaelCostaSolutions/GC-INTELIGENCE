@@ -4,7 +4,7 @@ import csv
 import hashlib
 import io
 import secrets
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlparse
@@ -114,7 +114,7 @@ def create_finance(
 ):
     row = FinanceTransaction(hospital_id=tenant, created_by=user.id, **body.model_dump())
     if row.status == "paid":
-        row.paid_at = datetime.now(timezone.utc)
+        row.paid_at = datetime.now(UTC)
     db.add(row)
     db.flush()
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.created", resource_type="finance_transaction", resource_id=row.id, after_data={"kind": row.kind, "amount": str(row.amount), "status": row.status}, request=request)
@@ -313,14 +313,12 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         writer.writerow(headers)
         writer.writerows(safe_rows)
         data = output.getvalue().encode("utf-8-sig")
-        media_type = "text/csv
-        charset=utf-8"
+        media_type = "text/csv; charset=utf-8"
         extension = "csv"
     job.status = "completed"
     job.completed_at = datetime.now(timezone.utc)
     db.commit()
-    return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment
-    filename=gc-report-" + str(job.id) + "." + extension})
+    return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + "." + extension})
 
 @router.post("/reports", status_code=202)
 def request_report(
@@ -369,8 +367,7 @@ def create_webhook(
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.webhook.created", resource_type="webhook_endpoint", resource_id=row.id, after_data={"name": row.name, "events": row.events}, request=request)
     db.commit()
     db.refresh(row)
-    return {"id": row.id, "name": row.name, "url": row.url, "events": row.events, "signing_secret": secret, "warning": "Guarde este segredo agora
-    ele não será exibido novamente."}
+    return {"id": row.id, "name": row.name, "url": row.url, "events": row.events, "signing_secret": secret, "warning": "Guarde este segredo agora; ele não será exibido novamente."}
 
 
 @router.post("/integrations/events", status_code=202)
