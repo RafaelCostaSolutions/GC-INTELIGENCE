@@ -96,6 +96,10 @@ def test_prescription_alert_signing_and_immutability():
     prescription_id = created.json()["prescription"]["id"]
     alert = created.json()["safety_alerts"][0]
     assert alert["type"] == "allergy"
+    assert alert["severity"] == "critical"
+    persisted = client.get(f"/api/v1/prescriptions/{prescription_id}", headers=doctor)
+    assert persisted.status_code == 200, persisted.text
+    assert persisted.json()["safety_alerts"][0]["acknowledged"] is False
     blocked_sign = client.post(
         f"/api/v1/prescriptions/{prescription_id}/sign", headers=doctor
     )
