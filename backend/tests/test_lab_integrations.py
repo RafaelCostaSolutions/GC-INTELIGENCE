@@ -48,6 +48,17 @@ def test_lab_support_referral_persists_dispatch_and_result():
                        headers=headers, json={"external_reference": "MOCK-123"})
     assert sent.status_code == 200, sent.text
     assert sent.json()["external_call_performed"] is False
+    assert sent.json()["referral"]["status"] == "queued"
+    confirmed = client.post(
+        f"/api/v1/lab/support-referrals/{referral_id}/confirm-dispatch",
+        headers=headers, json={"external_reference": "EXT-ORDER-123"},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["status"] == "sent"
+    assert confirmed.json()["sent_at"] is not None
+    listed = client.get(f"/api/v1/lab/orders/{order.json()['id']}/support-referrals", headers=headers)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
     received = client.post(f"/api/v1/lab/support-referrals/{referral_id}/result",
                            headers=headers, json={"result_reference": "RESULT-123"})
     assert received.status_code == 200, received.text
