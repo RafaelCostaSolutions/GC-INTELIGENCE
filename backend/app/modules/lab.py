@@ -132,7 +132,7 @@ class CollectionChange(BaseModel):
 
 class SpecimenCreate(BaseModel):
     specimen_type: str = Field(min_length=2, max_length=80)
-    barcode: str | None = Field(default=None, min_length=4, max_length=80)
+    barcode: str | None = Field(default=None, min_length=4, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     location: str | None = Field(default="coleta", max_length=160)
 
 
