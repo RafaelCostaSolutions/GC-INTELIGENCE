@@ -16,13 +16,14 @@ O módulo funciona sem credenciais ou conexões externas. Os fluxos são persist
 - `PUT /api/v1/lab/integrations/config`: registra o tipo de adaptador, estado e referência de segredo no cofre. A integração não pode ser habilitada antes da implementação do adaptador.
 - Não armazenar tokens, senhas, chaves privadas ou API keys em `settings_json`. Armazenar o segredo em um cofre externo e informar somente `secret_reference`.
 
-O adaptador futuro deverá traduzir o contrato interno para o padrão exigido pela operadora (por exemplo, TISS), normalizar a resposta e registrar protocolo, horário, status e metadados sanitizados.
+Pedidos vinculados a convênio iniciam com autorização pendente e não podem ser agendados até que a autorização seja registrada como autorizada ou não exigida. O adaptador futuro deverá traduzir o contrato interno para o padrão exigido pela operadora (por exemplo, TISS), normalizar a resposta e registrar protocolo, horário, status e metadados sanitizados.
 
 ## Laboratórios de apoio
 
 - `POST /api/v1/lab/orders/{order_id}/support-referrals`: cria encaminhamento persistente e associa pedido, laboratório e adaptador.
 - `POST /api/v1/lab/support-referrals/{referral_id}/dispatch`: coloca o encaminhamento na fila lógica. A implementação atual não faz chamada de rede; retorna `external_call_performed=false`.
 - `POST /api/v1/lab/support-referrals/{referral_id}/result`: registra retorno e referência do resultado.
+- Os endpoints legados `/lab/orders/{id}/send-to-support` e `/lab/orders/{id}/support-result` retornam HTTP 409 para direcionar o uso do fluxo persistente.
 - Cada encaminhamento mantém status, referência externa, datas de envio/retorno e metadados da solicitação/resposta.
 
 O adaptador real poderá ser implementado para API REST, HL7 ou FHIR conforme o contrato do laboratório de destino. Não assumir que todo laboratório oferece os mesmos formatos.
