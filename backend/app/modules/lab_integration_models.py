@@ -1,7 +1,10 @@
 # mypy: disable-error-code="no-untyped-def"
 """Persistent adapters and integration workflow records for the laboratory domain."""
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, UniqueConstraint, Index, func, true
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, UniqueConstraint, Index, func, true, event, inspect
+from sqlalchemy.orm import object_session
+
 from app.db.base import Base
+from app.modules.lab_models import LabExam
 
 
 class LabExamVersion(Base):
@@ -92,10 +95,6 @@ class LabIntegrationConfig(Base):
 
 # Preserve the previous clinically relevant definition automatically whenever a
 # reference-range or preparation change is flushed by SQLAlchemy.
-from sqlalchemy import event, inspect
-from sqlalchemy.orm import object_session
-from app.modules.lab_models import LabExam
-
 
 @event.listens_for(LabExam, "before_update")
 def _snapshot_exam_definition(mapper, connection, target):
