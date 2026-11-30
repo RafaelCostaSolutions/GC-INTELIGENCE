@@ -295,7 +295,10 @@ def controlled_disposal(specimen_id: int, body: DisposalApprovalInput, request: 
         raise ApiError(409, "ALREADY_DISPOSED", "Amostra já descartada")
     policy = db.query(LabSpecimenPolicy).filter_by(hospital_id=tenant, specimen_type=specimen.specimen_type, active=True).first()
     retention_hours = policy.retention_hours if policy else 24
-    earliest = (specimen.received_at or specimen.collected_at) + timedelta(hours=retention_hours)
+    retained_from = specimen.received_at or specimen.collected_at
+    if retained_from.tzinfo is None:
+        retained_from = retained_from.replace(tzinfo=UTC)
+    earliest = retained_from + timedelta(hours=retention_hours)
     now = datetime.now(UTC)
     if now < earliest:
         raise ApiError(409, "RETENTION_PERIOD_ACTIVE", f"Retenção mínima de {retention_hours} horas ainda não cumprida")
