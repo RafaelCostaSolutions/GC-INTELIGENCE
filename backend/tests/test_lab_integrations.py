@@ -216,6 +216,20 @@ def test_lab_order_cannot_have_two_active_collection_appointments():
     })
     assert second.status_code == 409
     assert second.json()["code"] == "COLLECTION_ALREADY_SCHEDULED"
+    appointment_id = first.json()["id"]
+    moved = client.patch(f"/api/v1/lab/appointments/{appointment_id}", headers=headers, json={
+        "scheduled_at": "2026-12-17T10:30:00", "reason": "Paciente solicitou remarcação",
+    })
+    assert moved.status_code == 200, moved.text
+    cancelled = client.request("DELETE", f"/api/v1/lab/appointments/{appointment_id}",
+                               headers=headers, json={"reason": "Paciente cancelou"})
+    assert cancelled.status_code == 200, cancelled.text
+    history = client.get(f"/api/v1/lab/appointments/{appointment_id}/history", headers=headers)
+    assert history.status_code == 200, history.text
+    assert [event["event_type"] for event in history.json()] == ["scheduled", "rescheduled", "cancelled"]
+    assert history.json()[1]["reason"] == "Paciente solicitou remarcação"
+    assert history.json()[1]["previous_scheduled_at"].startswith("2026-12-15")
+    assert history.json()[2]["reason"] == "Paciente cancelou"
 
 
 def test_payer_order_requires_authorization_before_collection():
