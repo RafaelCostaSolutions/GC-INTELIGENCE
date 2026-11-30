@@ -1,7 +1,7 @@
 """Equipment, preventive maintenance and operational alert persistence."""
 from sqlalchemy import (
     CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric,
-    String, Text, func,
+    String, Text, UniqueConstraint, func,
 )
 
 from app.db.base import Base
@@ -19,6 +19,7 @@ class Equipment(Base):
             name="ck_equipment_criticality",
         ),
         Index("ix_equipment_tenant_status", "hospital_id", "status"),
+        UniqueConstraint("hospital_id", "asset_tag", name="uq_equipment_tenant_asset_tag"),
     )
 
     id = Column(Integer, primary_key=True)
