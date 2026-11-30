@@ -125,7 +125,7 @@ def create_panel_price(body: PanelPriceInput, request: Request, tenant: int = De
     db.add(row)
     db.flush()
     audit(db, tenant, user, request, "lab.panel_price.created", "lab_panel_price", row.id,
-          {"payer_id": body.payer_id, "panel_id": body.panel_id, "price": body.price})
+          {"payer_id": body.payer_id, "panel_id": body.panel_id, "price": str(body.price)})
     db.commit()
     db.refresh(row)
     return row
