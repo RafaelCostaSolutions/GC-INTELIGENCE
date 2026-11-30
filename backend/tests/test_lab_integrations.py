@@ -112,3 +112,13 @@ def test_unimplemented_external_adapter_cannot_be_enabled():
     })
     assert response.status_code == 501
     assert response.json()["code"] == "ADAPTER_NOT_CONFIGURED"
+
+
+def test_lab_integration_rejects_plaintext_credentials():
+    headers = tenant("Lab Secret Guard")
+    response = client.put("/api/v1/lab/integrations/config", headers=headers, json={
+        "integration_type": "support_lab", "adapter_key": "hl7",
+        "enabled": False, "settings_json": {"api_key": "do-not-store-here"},
+    })
+    assert response.status_code == 422
+    assert response.json()["code"] == "SECRET_REFERENCE_REQUIRED"
