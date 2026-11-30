@@ -71,3 +71,81 @@ def test_checkin_creates_encounter_and_notes_are_append_only():
     assert checked.status_code == 200
     # A manager cannot start the clinical encounter; only a prescriber/nurse can.
     assert client.post(f"/api/v1/appointments/{appointment_id}/start", headers=headers).status_code == 403
+
+def test_prescription_alert_signing_and_immutability():
+    tenant, manager = setup_tenant("Prescription Clinic")
+    doctor = register_doctor(tenant, "prescription.doctor@example.com")
+    patient = client.post("/api/v1/patients", headers=manager, json={"name": "Patient Rx"}).json()
+    doctor_id = client.get("/api/v1/auth/me", headers=doctor).json()["id"]
+    professional = client.post("/api/v1/professionals", headers=manager, json={
+        "user_id": doctor_id, "name": "Prescriber", "kind": "medico",
+    }).json()
+    allergy = client.post(f"/api/v1/patients/{patient['id']}/allergies", headers=doctor, json={
+        "substance": "substance-x", "severity": "severe",
+    })
+    assert allergy.status_code == 201, allergy.text
+    created = client.post("/api/v1/prescriptions", headers=doctor, json={
+        "patient_id": patient["id"], "professional_id": professional["id"],
+        "prescription_type": "special",
+        "items": [{
+            "medication": "Product test", "active_ingredient": "substance-x",
+            "dosage": "1 unit", "route": "oral", "frequency": "daily",
+        }],
+    })
+    assert created.status_code == 201, created.text
+    prescription_id = created.json()["prescription"]["id"]
+    alert = created.json()["safety_alerts"][0]
+    assert alert["type"] == "allergy"
+    assert client.post(
+        f"/api/v1/prescriptions/{prescription_id}/sign", headers=doctor
+    ).status_code == 409
+    assert client.post(
+        f"/api/v1/prescriptions/{prescription_id}/safety-alerts/{alert['id']}/acknowledge",
+        headers=doctor,
+    ).status_code == 200
+    signed = client.post(f"/api/v1/prescriptions/{prescription_id}/sign", headers=doctor)
+    assert signed.status_code == 200, signed.text
+    assert client.get(
+        f"/api/v1/prescriptions/{prescription_id}/verify", headers=doctor
+    ).json()["valid"] is True
+    assert client.patch(
+        f"/api/v1/prescriptions/{prescription_id}", headers=doctor,
+        json={"instructions": "cannot edit"},
+    ).status_code == 409
+    assert client.post(
+        f"/api/v1/prescriptions/{prescription_id}/send-whatsapp", headers=doctor
+    ).status_code == 403
+
+
+def register_doctor(tenant: int, email: str) -> dict:
+    token = client.post("/api/v1/auth/register", json={
+        "hospital_id": tenant, "name": "Doctor", "email": email,
+        "password": "senha12345", "role": "medico",
+    })
+    assert token.status_code == 201, token.text
+    return {"Authorization": f"Bearer {token.json()['access_token']}"}
+
+
+def test_lab_referral_is_visible_to_destination_tenant():
+    clinic = institution("Referring Unit", "clinic")
+    lab = institution("Referral Laboratory", "diagnostic_lab")
+    manager = register(clinic, "referral.manager@example.com", "gestor")
+    doctor = register_doctor(clinic, "referral.doctor@example.com")
+    lab_user = register(lab, "referral.tech@example.com", "tecnico_lab")
+    patient = client.post("/api/v1/patients", headers=manager, json={"name": "Patient Referral"}).json()
+    doctor_id = client.get("/api/v1/auth/me", headers=doctor).json()["id"]
+    professional = client.post("/api/v1/professionals", headers=manager, json={
+        "user_id": doctor_id, "name": "Referring Doctor", "kind": "medico",
+    }).json()
+    order = client.post("/api/v1/exam-orders", headers=doctor, json={
+        "patient_id": patient["id"], "requesting_professional_id": professional["id"],
+        "destination_hospital_id": lab, "items": ["Test exam"], "priority": "urgent",
+    })
+    assert order.status_code == 201, order.text
+    received = client.get("/api/v1/exam-orders", headers=lab_user).json()["items"]
+    referral = next(item for item in received if item["id"] == order.json()["id"])
+    assert referral["patient_context"]["name"] == "Patient Referral"
+    accepted = client.patch(
+        f"/api/v1/exam-orders/{order.json()['id']}/status?status=accepted", headers=lab_user
+    )
+    assert accepted.status_code == 200, accepted.text
