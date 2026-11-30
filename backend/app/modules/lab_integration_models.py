@@ -87,3 +87,40 @@ class LabIntegrationConfig(Base):
     settings_json = Column(JSON, nullable=False, server_default="{}")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+# Preserve the previous clinically relevant definition automatically whenever a
+# reference-range or preparation change is flushed by SQLAlchemy.
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import object_session
+from app.modules.lab_models import LabExam
+
+
+@event.listens_for(LabExam, "before_update")
+def _snapshot_exam_definition(mapper, connection, target):
+    state = inspect(target)
+    changed = {"reference_ranges", "preparation"} & {
+        key for key in ("reference_ranges", "preparation")
+        if state.attrs[key].history.has_changes()
+    }
+    if not changed:
+        return
+    session = object_session(target)
+    actor_id = session.info.get("actor_user_id") if session is not None else None
+    if actor_id is None:
+        # Do not fabricate an actor for clinical definition changes.
+        raise ValueError("actor_user_id ausente para versionamento de exame")
+    snapshot = {}
+    for key in ("code", "name", "area", "specimen_type", "reference_ranges", "preparation"):
+        history = state.attrs[key].history
+        snapshot[key] = (history.deleted[0] if history.deleted else getattr(target, key))
+    connection.execute(
+        LabExamVersion.__table__.insert().values(
+            hospital_id=target.hospital_id,
+            exam_id=target.id,
+            version=max(1, target.version - 1),
+            snapshot_json=snapshot,
+            change_reason="Atualização de referências ou preparo",
+            changed_by=actor_id,
+        )
+    )
