@@ -250,8 +250,9 @@ def _medication_alerts(
                            "message": f"Ingrediente coincide com alergia registrada: {ingredient}"})
 
     rules = db.query(MedicationInteractionRule).filter_by(hospital_id=tenant, enabled=True).all()
-    for i, first in enumerate(ingredients):
-        for second in ingredients[i + 1:]:
+    all_ingredients = list(dict.fromkeys(ingredients + sorted(existing_ingredients)))
+    for i, first in enumerate(all_ingredients):
+        for second in all_ingredients[i + 1:]:
             pair = {first, second}
             for rule in rules:
                 if pair == {rule.ingredient_a.strip().casefold(), rule.ingredient_b.strip().casefold()}:
@@ -757,6 +758,29 @@ def sign_prescription(
            {"signature_algorithm": "HMAC-SHA256", "signed_by": user.id})
     db.commit(); db.refresh(row)
     return row
+
+
+@router.get("/prescriptions/{prescription_id}/verify")
+def verify_prescription_signature(
+    prescription_id: int, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+):
+    row = db.query(Prescription).filter_by(
+        id=prescription_id, hospital_id=tenant, status="signed"
+    ).first()
+    if row is None: raise not_found("Prescrição assinada")
+    if settings.signing_key is None or not row.signature_hash or not row.signed_by:
+        return {"valid": False, "reason": "signature_unavailable"}
+    canonical = json.dumps({
+        "hospital_id": tenant, "prescription_id": row.id, "patient_id": row.patient_id,
+        "professional_id": row.professional_id, "type": row.prescription_type,
+        "items": row.items, "instructions": row.instructions,
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    expected = hmac.new(
+        settings.signing_key.get_secret_value().encode(), canonical, hashlib.sha256
+    ).hexdigest()
+    return {"valid": hmac.compare_digest(expected, row.signature_hash),
+            "algorithm": "HMAC-SHA256", "signed_at": row.signed_at}
 
 
 @router.post("/prescriptions/{prescription_id}/cancel")
