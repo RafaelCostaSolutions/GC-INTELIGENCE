@@ -807,6 +807,9 @@ def sign_prescription(
         raise not_found("Prescrição")
     if row.status != "draft":
         raise ApiError(409, "PRESCRIPTION_LOCKED", "Somente prescrições em rascunho podem ser assinadas")
+    professional = _professional(db, tenant, row.professional_id)
+    if user.role != Role.ADMIN.value and professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "Somente o prescritor vinculado pode assinar esta receita")
     pending_critical = db.query(MedicationSafetyAlert).filter_by(
         hospital_id=tenant, prescription_id=row.id, severity="critical", acknowledged=False
     ).count()
