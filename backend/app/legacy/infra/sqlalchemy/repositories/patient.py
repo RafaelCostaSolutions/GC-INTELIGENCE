@@ -34,7 +34,7 @@ class PatientRepository():
         if cpf and self.db.query(models.Patient).filter_by(
             hospital_id=self.hospital_id, cpf=cpf
         ).first():
-            raise ApiError(409, "PATIENT_CPF_EXISTS", "Já existe paciente com este CPF nesta instituição")
+            raise ApiError(409, "CONFLICT", "Já existe um registro com esses dados")
         db_patient = models.Patient(hospital_id=self.hospital_id)
         for field in FIELDS:
             setattr(db_patient, field, cpf if field == "cpf" else getattr(patient, field))
