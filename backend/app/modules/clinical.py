@@ -9,7 +9,6 @@ import hashlib
 import hmac
 import json
 import re
-import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
@@ -56,24 +55,6 @@ def _professional(db: Session, tenant: int, professional_id: int) -> Professiona
     return row
 
 
-def _cpf_digits(value: str) -> str:
-    return re.sub(r"\D", "", value)
-
-
-def _valid_cpf(value: str) -> bool:
-    cpf = _cpf_digits(value)
-    if len(cpf) != 11 or len(set(cpf)) == 1:
-        return False
-    for length in (9, 10):
-        total = sum(int(cpf[i]) * (length + 1 - i) for i in range(length))
-        digit = (total * 10) % 11
-        if digit == 10:
-            digit = 0
-        if digit != int(cpf[length]):
-            return False
-    return True
-
-
 def _appointment_conflict(
     db: Session, tenant: int, start: datetime, duration: int,
     professional_id: int, room_id: int | None, exclude_id: int | None = None,
@@ -117,6 +98,19 @@ def _audit(
 class SpecialtyCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     code: str | None = Field(default=None, max_length=30)
+
+
+class SpecialtyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    code: str | None = Field(default=None, max_length=30)
+
+
+class AppointmentUpdate(BaseModel):
+    scheduled_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=5, le=480)
+    professional_id: int | None = Field(default=None, gt=0)
+    room_id: int | None = Field(default=None, gt=0)
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class ProfessionalSpecialtyCreate(BaseModel):
@@ -295,6 +289,68 @@ def list_specialties(
     return db.query(Specialty).filter_by(hospital_id=tenant, active=True).order_by(Specialty.name).all()
 
 
+@router.patch("/specialties/{specialty_id}")
+def update_specialty(
+    specialty_id: int, body: SpecialtyUpdate, request: Request,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
+):
+    row = db.query(Specialty).filter_by(id=specialty_id, hospital_id=tenant, active=True).first()
+    if row is None: raise not_found("Especialidade")
+    for key, value in body.model_dump(exclude_unset=True).items(): setattr(row, key, value)
+    _audit(db, tenant, user, request, "specialty.updated", "specialty", row.id)
+    db.commit(); db.refresh(row)
+    return row
+
+
+@router.delete("/specialties/{specialty_id}")
+def deactivate_specialty(
+    specialty_id: int, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
+):
+    row = db.query(Specialty).filter_by(id=specialty_id, hospital_id=tenant, active=True).first()
+    if row is None: raise not_found("Especialidade")
+    row.active = False
+    _audit(db, tenant, user, request, "specialty.deactivated", "specialty", row.id)
+    db.commit()
+    return {"message": "Especialidade desativada"}
+
+
+@router.get("/professionals/{professional_id}/specialties")
+def list_professional_specialties(
+    professional_id: int, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
+):
+    _professional(db, tenant, professional_id)
+    return db.query(ProfessionalSpecialty).filter_by(
+        hospital_id=tenant, professional_id=professional_id
+    ).all()
+
+
+@router.get("/professionals/{professional_id}/links")
+def list_professional_links(
+    professional_id: int, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
+):
+    _professional(db, tenant, professional_id)
+    return db.query(ProfessionalLink).filter_by(
+        hospital_id=tenant, professional_id=professional_id, active=True
+    ).all()
+
+
+@router.delete("/professional-links/{link_id}")
+def deactivate_professional_link(
+    link_id: int, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
+):
+    row = db.query(ProfessionalLink).filter_by(id=link_id, hospital_id=tenant, active=True).first()
+    if row is None: raise not_found("Vínculo profissional")
+    row.active = False
+    _audit(db, tenant, user, request, "professional.link.deactivated", "professional_link", row.id)
+    db.commit()
+    return {"message": "Vínculo desativado"}
+
+
 @router.post("/professionals/{professional_id}/specialties", status_code=201)
 def add_professional_specialty(
     professional_id: int, body: ProfessionalSpecialtyCreate, request: Request,
@@ -371,6 +427,48 @@ def create_appointment(
     db.add(row); db.flush()
     _audit(db, tenant, user, request, "appointment.created", "appointment", row.id,
            {"status": row.status, "scheduled_at": row.scheduled_at.isoformat()})
+    db.commit(); db.refresh(row)
+    return row
+
+
+@router.patch("/appointments/{appointment_id}")
+def reschedule_appointment(
+    appointment_id: int, body: AppointmentUpdate, request: Request,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*CLINICAL_ROLES)),
+):
+    row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
+    if row is None: raise not_found("Consulta")
+    if row.status != "scheduled":
+        raise ApiError(409, "INVALID_STATUS_TRANSITION", "Somente consultas agendadas podem ser alteradas")
+    changes = body.model_dump(exclude_unset=True)
+    professional_id = changes.get("professional_id", row.professional_id)
+    room_id = changes.get("room_id", row.room_id)
+    scheduled_at = changes.get("scheduled_at", row.scheduled_at)
+    duration = changes.get("duration_minutes", row.duration_minutes)
+    _professional(db, tenant, professional_id)
+    if room_id and db.query(Room).filter_by(id=room_id, hospital_id=tenant, active=True).first() is None:
+        raise not_found("Sala")
+    if _appointment_conflict(db, tenant, scheduled_at, duration, professional_id, room_id, row.id):
+        raise ApiError(409, "SCHEDULE_CONFLICT", "Conflito de horário com profissional ou sala")
+    for key, value in changes.items(): setattr(row, key, value)
+    _audit(db, tenant, user, request, "appointment.rescheduled", "appointment", row.id,
+           {"changed_fields": sorted(changes)})
+    db.commit(); db.refresh(row)
+    return row
+
+
+@router.post("/appointments/{appointment_id}/cancel")
+def cancel_appointment(
+    appointment_id: int, request: Request, tenant: int = Depends(current_hospital),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
+):
+    row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
+    if row is None: raise not_found("Consulta")
+    if row.status not in ("scheduled", "checked_in"):
+        raise ApiError(409, "INVALID_STATUS_TRANSITION", "Atendimento iniciado ou encerrado não pode ser cancelado por este fluxo")
+    row.status = "cancelled"
+    _audit(db, tenant, user, request, "appointment.cancelled", "appointment", row.id)
     db.commit(); db.refresh(row)
     return row
 
