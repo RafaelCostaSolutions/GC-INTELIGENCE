@@ -270,20 +270,18 @@ def upgrade():
                 op.execute(sa.text(f"""CREATE POLICY tenant_isolation ON "{table}" FOR ALL
                     USING (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
                     WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
-        op.execute(sa.text("""
-            CREATE FUNCTION gc_prevent_signed_prescription_mutation() RETURNS trigger
-            LANGUAGE plpgsql AS $
-            BEGIN
-                IF OLD.status = 'signed' THEN
-                    RAISE EXCEPTION 'signed_prescription_immutable';
-                END IF;
-                RETURN NEW;
-            END;
-            $;
-            CREATE TRIGGER trg_signed_prescription_immutable
-            BEFORE UPDATE OR DELETE ON prescriptions
-            FOR EACH ROW EXECUTE FUNCTION gc_prevent_signed_prescription_mutation();
-        """))
+        op.execute(sa.text(
+            "CREATE FUNCTION gc_prevent_signed_prescription_mutation() RETURNS trigger "
+            "LANGUAGE plpgsql AS 'BEGIN "
+            "IF OLD.status = ''signed'' THEN RAISE EXCEPTION ''signed_prescription_immutable''; END IF; "
+            "IF TG_OP = ''DELETE'' THEN RETURN OLD; END IF; "
+            "RETURN NEW; END;'"
+        ))
+        op.execute(sa.text(
+            "CREATE TRIGGER trg_signed_prescription_immutable "
+            "BEFORE UPDATE OR DELETE ON prescriptions "
+            "FOR EACH ROW EXECUTE FUNCTION gc_prevent_signed_prescription_mutation()"
+        ))
 
 
 def downgrade():
