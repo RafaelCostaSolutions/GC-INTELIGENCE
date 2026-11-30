@@ -1,0 +1,83 @@
+"""Acceptance tests for the persisted lab integration workflows."""
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.db.base import Base
+
+client = TestClient(app)
+
+
+def tenant(name: str):
+    hospital = client.post("/api/v1/hospitals", json={"name": name}).json()["id"]
+    created = client.post("/api/v1/auth/register", json={
+        "hospital_id": hospital, "name": "Lab Manager",
+        "email": f"{name.lower().replace(' ', '')}@example.com",
+        "password": "senha12345", "role": "gestor",
+    })
+    assert created.status_code == 201, created.text
+    return {"Authorization": f"Bearer {created.json()['access_token']}"}
+
+
+def test_lab_support_referral_persists_dispatch_and_result():
+    headers = tenant("Lab Integration Flow")
+    patient = client.post("/api/v1/patients", headers=headers, json={"name": "Patient Integration"}).json()
+    professional = client.post("/api/v1/professionals", headers=headers, json={
+        "name": "Requesting Doctor", "kind": "medico",
+    }).json()
+    exam = client.post("/api/v1/lab/exams", headers=headers, json={
+        "code": "CBC-01", "name": "Hemograma", "area": "Hematologia",
+        "specimen_type": "sangue",
+    })
+    assert exam.status_code == 201, exam.text
+    order = client.post("/api/v1/lab/orders", headers=headers, json={
+        "patient_id": patient["id"], "requester_professional_id": professional["id"],
+        "exam_ids": [exam.json()["id"]], "priority": "urgent",
+    })
+    assert order.status_code == 201, order.text
+    support = client.post("/api/v1/lab/support-labs", headers=headers, json={
+        "name": "External Reference Lab", "contact": "integration@example.com",
+    })
+    assert support.status_code == 201, support.text
+    referral = client.post(
+        f"/api/v1/lab/orders/{order.json()['id']}/support-referrals",
+        headers=headers, json={"support_lab_id": support.json()["id"], "adapter_key": "mock"},
+    )
+    assert referral.status_code == 201, referral.text
+    referral_id = referral.json()["id"]
+    sent = client.post(f"/api/v1/lab/support-referrals/{referral_id}/dispatch",
+                       headers=headers, json={"external_reference": "MOCK-123"})
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["external_call_performed"] is False
+    received = client.post(f"/api/v1/lab/support-referrals/{referral_id}/result",
+                           headers=headers, json={"result_reference": "RESULT-123"})
+    assert received.status_code == 200, received.text
+    assert received.json()["status"] == "result_received"
+
+
+def test_lab_integration_config_and_specimen_policy_are_tenant_scoped():
+    headers = tenant("Lab Config Tenant")
+    config = client.put("/api/v1/lab/integrations/config", headers=headers, json={
+        "integration_type": "support_lab", "adapter_key": "hl7-fhir",
+        "enabled": False, "secret_reference": "vault://gc/test/lab",
+        "settings_json": {"environment": "sandbox"},
+    })
+    assert config.status_code == 200, config.text
+    assert config.json()["secret_reference"] == "vault://gc/test/lab"
+    policy = client.put("/api/v1/lab/specimen-policies/sangue", headers=headers, json={
+        "retention_hours": 48, "disposal_requires_manager": True,
+    })
+    assert policy.status_code == 200, policy.text
+    assert policy.json()["retention_hours"] == 48
+    listed = client.get("/api/v1/lab/specimen-policies", headers=headers)
+    assert listed.status_code == 200
+    assert any(item["specimen_type"] == "sangue" for item in listed.json())
+
+
+def test_lab_integration_tables_are_registered_with_tenant_keys():
+    expected = {
+        "lab_exam_versions", "lab_support_referrals", "lab_authorization_checks",
+        "lab_specimen_policies", "lab_disposal_approvals", "lab_integration_configs",
+    }
+    assert expected.issubset(Base.metadata.tables)
+    for table_name in expected:
+        assert "hospital_id" in Base.metadata.tables[table_name].columns
