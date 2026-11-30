@@ -191,3 +191,28 @@ def test_payer_panel_price_is_used_when_creating_exam_order():
     assert order.status_code == 201, order.text
     assert order.json()["panel_ids"] == [panel.json()["id"]]
     assert float(order.json()["total_price"]) == 35.50
+
+
+def test_lab_order_cannot_have_two_active_collection_appointments():
+    headers = tenant("Lab Appointment Conflict")
+    patient = client.post("/api/v1/patients", headers=headers, json={"name": "Patient Schedule"}).json()
+    professional = client.post("/api/v1/professionals", headers=headers, json={
+        "name": "Doctor Schedule", "kind": "medico",
+    }).json()
+    exam = client.post("/api/v1/lab/exams", headers=headers, json={
+        "code": "SCHED-01", "name": "Exame agendado", "area": "Laboratório",
+        "specimen_type": "sangue",
+    }).json()
+    order = client.post("/api/v1/lab/orders", headers=headers, json={
+        "patient_id": patient["id"], "requester_professional_id": professional["id"],
+        "exam_ids": [exam["id"]],
+    }).json()
+    first = client.post(f"/api/v1/lab/orders/{order['id']}/appointments", headers=headers, json={
+        "scheduled_at": "2026-12-15T09:00:00",
+    })
+    assert first.status_code == 201, first.text
+    second = client.post(f"/api/v1/lab/orders/{order['id']}/appointments", headers=headers, json={
+        "scheduled_at": "2026-12-16T09:00:00",
+    })
+    assert second.status_code == 409
+    assert second.json()["code"] == "COLLECTION_ALREADY_SCHEDULED"
