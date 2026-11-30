@@ -22,11 +22,17 @@ Pedidos vinculados a convênio iniciam com autorização pendente e não podem s
 
 - `POST /api/v1/lab/orders/{order_id}/support-referrals`: cria encaminhamento persistente e associa pedido, laboratório e adaptador.
 - `POST /api/v1/lab/support-referrals/{referral_id}/dispatch`: coloca o encaminhamento na fila lógica. A implementação atual não faz chamada de rede; retorna `external_call_performed=false`.
+- `POST /api/v1/lab/support-referrals/{referral_id}/confirm-dispatch`: registra a confirmação e a data de envio após o adaptador/worker externo concluir a transmissão.
+- `GET /api/v1/lab/orders/{order_id}/support-referrals`: lista os encaminhamentos vinculados ao pedido.
 - `POST /api/v1/lab/support-referrals/{referral_id}/result`: registra retorno e referência do resultado.
 - Os endpoints legados `/lab/orders/{id}/send-to-support` e `/lab/orders/{id}/support-result` retornam HTTP 409 para direcionar o uso do fluxo persistente.
 - Cada encaminhamento mantém status, referência externa, datas de envio/retorno e metadados da solicitação/resposta.
 
 O adaptador real poderá ser implementado para API REST, HL7 ou FHIR conforme o contrato do laboratório de destino. Não assumir que todo laboratório oferece os mesmos formatos.
+
+## Agenda de coleta
+
+- `GET /api/v1/lab/appointments/{appointment_id}/history`: retorna eventos imutáveis de agendamento, remarcação e cancelamento, com horários anterior/novo, motivo, responsável e data.
 
 ## Etiquetas
 
@@ -46,6 +52,8 @@ A política final de retenção e descarte deve ser validada pelo responsável t
 
 - Alterações em referências ou preparo do exame preservam automaticamente a definição anterior.
 - `GET /api/v1/lab/exams/{exam_id}/versions` consulta o histórico por tenant.
+
+Falhas de tentativa de integração com operadora são persistidas no histórico de autorização e auditadas, mesmo quando a resposta ao cliente é HTTP 501 por falta de adaptador real.
 
 ## Segurança
 
