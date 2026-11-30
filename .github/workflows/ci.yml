@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/be06-be07-gc05-gc08-gc09-gc10-gc15]
+    branches: [main, feature/gc-03-14-core-modules, feature/be06-be07-gc05-gc08-gc09-gc10-gc15]
   pull_request:
     branches: [main]
 
