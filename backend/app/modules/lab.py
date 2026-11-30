@@ -340,6 +340,10 @@ def schedule_collection(order_id: int, body: CollectionCreate, request: Request,
     order.status = "scheduled"
     db.add(row)
     db.flush()
+    db.add(LabCollectionHistory(
+        hospital_id=tenant, appointment_id=row.id, event_type="scheduled",
+        new_scheduled_at=body.scheduled_at, actor_user_id=user.id,
+    ))
     _audit(db, tenant, user, request, "lab.collection.scheduled", "lab_collection_appointment", row.id)
     db.commit()
     db.refresh(row)
@@ -359,9 +363,16 @@ def change_collection(appointment_id: int, body: CollectionChange, request: Requ
     ).first()
     if conflict:
         raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Já existe outro agendamento ativo para este pedido")
+    previous_scheduled_at = row.scheduled_at
     row.scheduled_at = body.scheduled_at
     row.change_reason = body.reason
-    _audit(db, tenant, user, request, "lab.collection.rescheduled", "lab_collection_appointment", row.id, {"reason": body.reason})
+    db.add(LabCollectionHistory(
+        hospital_id=tenant, appointment_id=row.id, event_type="rescheduled",
+        previous_scheduled_at=previous_scheduled_at, new_scheduled_at=body.scheduled_at,
+        reason=body.reason, actor_user_id=user.id,
+    ))
+    _audit(db, tenant, user, request, "lab.collection.rescheduled", "lab_collection_appointment", row.id,
+           {"previous_scheduled_at": str(previous_scheduled_at), "new_scheduled_at": str(body.scheduled_at), "reason": body.reason})
     db.commit()
     db.refresh(row)
     return row
@@ -372,11 +383,27 @@ def cancel_collection(appointment_id: int, body: ReasonBody, request: Request, t
     row = db.query(LabCollectionAppointment).filter_by(id=appointment_id, hospital_id=tenant, status="scheduled").first()
     if row is None:
         raise not_found("Agendamento ativo")
+    previous_scheduled_at = row.scheduled_at
     row.status = "cancelled"
     row.change_reason = body.reason
-    _audit(db, tenant, user, request, "lab.collection.cancelled", "lab_collection_appointment", row.id, {"reason": body.reason})
+    db.add(LabCollectionHistory(
+        hospital_id=tenant, appointment_id=row.id, event_type="cancelled",
+        previous_scheduled_at=previous_scheduled_at, reason=body.reason, actor_user_id=user.id,
+    ))
+    _audit(db, tenant, user, request, "lab.collection.cancelled", "lab_collection_appointment", row.id,
+           {"previous_scheduled_at": str(previous_scheduled_at), "reason": body.reason})
     db.commit()
     return {"status": row.status, "id": row.id}
+
+
+@router.get("/lab/appointments/{appointment_id}/history")
+def collection_history(appointment_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
+    appointment = db.query(LabCollectionAppointment).filter_by(id=appointment_id, hospital_id=tenant).first()
+    if appointment is None:
+        raise not_found("Agendamento")
+    return db.query(LabCollectionHistory).filter_by(
+        hospital_id=tenant, appointment_id=appointment_id
+    ).order_by(LabCollectionHistory.created_at.asc(), LabCollectionHistory.id.asc()).all()
 
 
 @router.post("/lab/orders/{order_id}/specimens", status_code=201)
