@@ -36,7 +36,7 @@ from app.modules.operations_models import Equipment
 router = APIRouter()
 CLINICAL_ROLES = (
     Role.ADMIN.value, Role.GESTOR.value, Role.MEDICO.value,
-    Role.ENFERMEIRO.value, Role.RECEPCIONISTA.value,
+    Role.ENFERMEIRO.value, Role.RECEPCIONISTA.value, Role.TECNICO_LAB.value,
 )
 PRESCRIBER_ROLES = (Role.ADMIN.value, Role.MEDICO.value)
 
