@@ -920,7 +920,16 @@ def create_exam_order(
             raise ApiError(422, "INVALID_DESTINATION", "Destino deve ser laboratório diagnóstico ou hospital")
         if destination.id == tenant:
             raise ApiError(422, "INVALID_DESTINATION", "O destino deve ser outra instituição")
-    row = ExamOrder(hospital_id=tenant, created_by=user.id, **body.model_dump())
+    patient = _patient(db, tenant, body.patient_id)
+    row = ExamOrder(
+        hospital_id=tenant, created_by=user.id,
+        patient_context={
+            "name": patient.name,
+            "birth_date": patient.birth_date.isoformat() if patient.birth_date else None,
+            "sex": patient.sex,
+        },
+        **body.model_dump(),
+    )
     db.add(row)
     db.flush()
     _audit(db, tenant, user, request, "exam_order.created", "exam_order", row.id,
