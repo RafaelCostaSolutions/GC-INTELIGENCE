@@ -216,3 +216,40 @@ def test_lab_order_cannot_have_two_active_collection_appointments():
     })
     assert second.status_code == 409
     assert second.json()["code"] == "COLLECTION_ALREADY_SCHEDULED"
+
+
+def test_payer_order_requires_authorization_before_collection():
+    headers = tenant("Lab Authorization Gate")
+    patient = client.post("/api/v1/patients", headers=headers, json={"name": "Patient Auth"}).json()
+    professional = client.post("/api/v1/professionals", headers=headers, json={
+        "name": "Doctor Auth", "kind": "medico",
+    }).json()
+    exam = client.post("/api/v1/lab/exams", headers=headers, json={
+        "code": "AUTH-01", "name": "Exame autorização", "area": "Laboratório",
+        "specimen_type": "sangue",
+    }).json()
+    payer = client.post("/api/v1/lab/payers", headers=headers, json={"name": "Convênio Autorização"}).json()
+    price = client.post("/api/v1/lab/prices", headers=headers, json={
+        "payer_id": payer["id"], "exam_id": exam["id"], "price": 20,
+        "valid_from": "2020-01-01",
+    })
+    assert price.status_code == 201, price.text
+    order = client.post("/api/v1/lab/orders", headers=headers, json={
+        "patient_id": patient["id"], "requester_professional_id": professional["id"],
+        "exam_ids": [exam["id"]], "payer_id": payer["id"],
+    })
+    assert order.status_code == 201, order.text
+    assert order.json()["authorization_status"] == "pending"
+    blocked = client.post(f"/api/v1/lab/orders/{order.json()['id']}/appointments",
+                          headers=headers, json={"scheduled_at": "2026-12-20T09:00:00"})
+    assert blocked.status_code == 409
+    checked = client.post(
+        f"/api/v1/lab/orders/{order.json()['id']}/authorization-checks",
+        headers=headers, json={"status": "authorized", "provider_key": "mock", "simulated": True},
+    )
+    assert checked.status_code == 201, checked.text
+    scheduled = client.post(
+        f"/api/v1/lab/orders/{order.json()['id']}/appointments",
+        headers=headers, json={"scheduled_at": "2026-12-20T09:00:00"},
+    )
+    assert scheduled.status_code == 201, scheduled.text
