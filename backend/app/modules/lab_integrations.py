@@ -43,6 +43,14 @@ class EligibilityCheck(BaseModel):
     response_metadata: dict = Field(default_factory=dict)
 
 
+class PanelPriceInput(BaseModel):
+    payer_id: int
+    panel_id: int
+    price: float = Field(ge=0)
+    valid_from: date
+    valid_until: date | None = None
+
+
 class ReferralCreate(BaseModel):
     support_lab_id: int
     adapter_key: str = Field(default="manual", min_length=2, max_length=80)
