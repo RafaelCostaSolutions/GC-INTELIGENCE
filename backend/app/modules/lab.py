@@ -334,8 +334,7 @@ def schedule_collection(order_id: int, body: CollectionCreate, request: Request,
         hospital_id=tenant, order_id=order.id, status="scheduled"
     ).first()
     if existing:
-        raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Pedido já possui coleta agendada
-        utilize a remarcação")
+        raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Pedido já possui coleta agendada; utilize a remarcação")
     row = LabCollectionAppointment(hospital_id=tenant, order_id=order.id, scheduled_at=body.scheduled_at, created_by=user.id)
     order.status = "scheduled"
     db.add(row)
