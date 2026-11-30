@@ -96,9 +96,10 @@ def test_prescription_alert_signing_and_immutability():
     prescription_id = created.json()["prescription"]["id"]
     alert = created.json()["safety_alerts"][0]
     assert alert["type"] == "allergy"
-    assert client.post(
+    blocked_sign = client.post(
         f"/api/v1/prescriptions/{prescription_id}/sign", headers=doctor
-    ).status_code == 409
+    )
+    assert blocked_sign.status_code == 409, blocked_sign.text
     assert client.post(
         f"/api/v1/prescriptions/{prescription_id}/safety-alerts/{alert['id']}/acknowledge",
         headers=doctor,
