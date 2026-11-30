@@ -235,13 +235,39 @@ def dispatch_support_referral(referral_id: int, body: ReferralDispatch, request:
     return {"referral": row, "transmission": "queued_for_adapter", "external_call_performed": False}
 
 
+@router.post("/lab/support-referrals/{referral_id}/confirm-dispatch")
+def confirm_support_referral_dispatch(referral_id: int, body: ReferralDispatch, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
+    row = db.query(LabSupportReferral).filter_by(id=referral_id, hospital_id=tenant).first()
+    if row is None:
+        raise not_found("Encaminhamento ao laboratório de apoio")
+    if row.status != "queued":
+        raise ApiError(409, "INVALID_REFERRAL_STATE", "Encaminhamento não está na fila de envio")
+    row.status = "sent"
+    row.sent_at = datetime.now(UTC)
+    row.external_reference = body.external_reference or row.external_reference
+    audit(db, tenant, user, request, "lab.support_referral.sent", "lab_support_referral", row.id,
+          {"adapter_key": row.adapter_key, "external_reference": row.external_reference})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.get("/lab/orders/{order_id}/support-referrals")
+def list_support_referrals(order_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
+    if db.query(LabOrder).filter_by(id=order_id, hospital_id=tenant).first() is None:
+        raise not_found("Pedido de exame")
+    return db.query(LabSupportReferral).filter_by(
+        hospital_id=tenant, order_id=order_id
+    ).order_by(LabSupportReferral.created_at.asc()).all()
+
+
 @router.post("/lab/support-referrals/{referral_id}/result")
 def receive_support_referral_result(referral_id: int, body: ReferralResult, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = db.query(LabSupportReferral).filter_by(id=referral_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Encaminhamento ao laboratório de apoio")
-    if row.status not in ("queued", "sent"):
-        raise ApiError(409, "INVALID_REFERRAL_STATE", "Encaminhamento não está aguardando resultado")
+    if row.status != "sent":
+        raise ApiError(409, "INVALID_REFERRAL_STATE", "Resultado só pode ser vinculado após confirmação do envio")
     row.status = "result_received"
     row.result_reference = body.result_reference
     row.result_metadata = body.result_metadata
