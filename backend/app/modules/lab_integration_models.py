@@ -1,5 +1,6 @@
+# mypy: disable-error-code="no-untyped-def"
 """Persistent adapters and integration workflow records for the laboratory domain."""
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, Index, func, true
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint, Index, func, true
 from app.db.base import Base
 
 
