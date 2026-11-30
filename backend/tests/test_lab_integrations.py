@@ -81,3 +81,34 @@ def test_lab_integration_tables_are_registered_with_tenant_keys():
     assert expected.issubset(Base.metadata.tables)
     for table_name in expected:
         assert "hospital_id" in Base.metadata.tables[table_name].columns
+
+
+def test_exam_reference_changes_create_immutable_version_history():
+    headers = tenant("Lab Exam Versioning")
+    created = client.post("/api/v1/lab/exams", headers=headers, json={
+        "code": "GLU-01", "name": "Glicemia", "area": "Bioquímica",
+        "specimen_type": "sangue", "reference_ranges": [{"adult": "70-99"}],
+        "preparation": "Jejum de 8 horas",
+    })
+    assert created.status_code == 201, created.text
+    exam_id = created.json()["id"]
+    changed = client.patch(f"/api/v1/lab/exams/{exam_id}", headers=headers, json={
+        "reference_ranges": [{"adult": "70-100"}],
+        "preparation": "Jejum de 8 a 10 horas",
+    })
+    assert changed.status_code == 200, changed.text
+    history = client.get(f"/api/v1/lab/exams/{exam_id}/versions", headers=headers)
+    assert history.status_code == 200, history.text
+    assert history.json()["current_version"] == 2
+    assert len(history.json()["history"]) == 1
+    assert history.json()["history"][0]["snapshot_json"]["preparation"] == "Jejum de 8 horas"
+
+
+def test_unimplemented_external_adapter_cannot_be_enabled():
+    headers = tenant("Lab Adapter Guard")
+    response = client.put("/api/v1/lab/integrations/config", headers=headers, json={
+        "integration_type": "insurer", "adapter_key": "tiss",
+        "enabled": True, "settings_json": {},
+    })
+    assert response.status_code == 501
+    assert response.json()["code"] == "ADAPTER_NOT_CONFIGURED"
