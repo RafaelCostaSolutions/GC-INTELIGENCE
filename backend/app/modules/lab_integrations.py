@@ -19,10 +19,10 @@ from app.legacy.auth.rbac import Role, require_roles
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
 from app.modules.audit import record_audit
-from app.modules.lab_models import LabExam, LabOrder, LabSpecimen, LabSpecimenEvent, LabSupport
+from app.modules.lab_models import LabExam, LabOrder, LabPanel, LabPayer, LabPrice, LabSpecimen, LabSpecimenEvent, LabSupport
 from app.modules.lab_integration_models import (
     LabAuthorizationCheck, LabDisposalApproval, LabExamVersion,
-    LabIntegrationConfig, LabSpecimenPolicy, LabSupportReferral,
+    LabIntegrationConfig, LabPanelPrice, LabSpecimenPolicy, LabSupportReferral,
 )
 
 router = APIRouter()
@@ -86,6 +86,40 @@ class IntegrationConfigInput(BaseModel):
     enabled: bool = False
     secret_reference: str | None = Field(default=None, max_length=180)
     settings_json: dict = Field(default_factory=dict)
+
+
+@router.post("/lab/panel-prices", status_code=201)
+def create_panel_price(body: PanelPriceInput, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    valid_from = body.valid_from.date()
+    valid_until = body.valid_until.date() if body.valid_until else None
+    if valid_until and valid_until < valid_from:
+        raise ApiError(422, "VALIDATION_ERROR", "Vigência final anterior à inicial")
+    payer = db.query(LabPayer).filter_by(id=body.payer_id, hospital_id=tenant, active=True).first()
+    panel = db.query(LabPanel).filter_by(id=body.panel_id, hospital_id=tenant, active=True).first()
+    if payer is None:
+        raise not_found("Convênio")
+    if panel is None:
+        raise not_found("Pacote de exames")
+    overlap = db.query(LabPanelPrice).filter(
+        LabPanelPrice.hospital_id == tenant,
+        LabPanelPrice.payer_id == body.payer_id,
+        LabPanelPrice.panel_id == body.panel_id,
+        LabPanelPrice.active.is_(True),
+        LabPanelPrice.valid_from <= (valid_until or date.max),
+        (LabPanelPrice.valid_until.is_(None)) | (LabPanelPrice.valid_until >= valid_from),
+    ).first()
+    if overlap:
+        raise ApiError(409, "CONFLICT", "Já existe preço para este pacote com vigência sobreposta")
+    row = LabPanelPrice(hospital_id=tenant, payer_id=body.payer_id, panel_id=body.panel_id,
+                        price=body.price, valid_from=valid_from, valid_until=valid_until,
+                        created_by=user.id)
+    db.add(row)
+    db.flush()
+    audit(db, tenant, user, request, "lab.panel_price.created", "lab_panel_price", row.id,
+          {"payer_id": body.payer_id, "panel_id": body.panel_id, "price": body.price})
+    db.commit()
+    db.refresh(row)
+    return row
 
 
 @router.get("/lab/exams/{exam_id}/versions")
