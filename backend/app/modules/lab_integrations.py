@@ -6,7 +6,7 @@ The default adapter is simulated/manual; no real insurer or laboratory is contac
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -19,7 +19,7 @@ from app.legacy.auth.rbac import Role, require_roles
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
 from app.modules.audit import record_audit
-from app.modules.lab_models import LabExam, LabOrder, LabPanel, LabPayer, LabPrice, LabSpecimen, LabSpecimenEvent, LabSupport
+from app.modules.lab_models import LabExam, LabOrder, LabPanel, LabPayer, LabSpecimen, LabSpecimenEvent, LabSupport
 from app.modules.lab_integration_models import (
     LabAuthorizationCheck, LabDisposalApproval, LabExamVersion,
     LabIntegrationConfig, LabPanelPrice, LabSpecimenPolicy, LabSupportReferral,
@@ -90,8 +90,8 @@ class IntegrationConfigInput(BaseModel):
 
 @router.post("/lab/panel-prices", status_code=201)
 def create_panel_price(body: PanelPriceInput, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
-    valid_from = body.valid_from.date()
-    valid_until = body.valid_until.date() if body.valid_until else None
+    valid_from = body.valid_from
+    valid_until = body.valid_until
     if valid_until and valid_until < valid_from:
         raise ApiError(422, "VALIDATION_ERROR", "Vigência final anterior à inicial")
     payer = db.query(LabPayer).filter_by(id=body.payer_id, hospital_id=tenant, active=True).first()
