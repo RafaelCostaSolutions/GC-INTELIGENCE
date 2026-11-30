@@ -4,7 +4,10 @@
 
 O módulo funciona sem credenciais ou conexões externas. Os fluxos são persistidos no banco e expõem pontos de extensão para adaptadores. Enquanto um adaptador real não for instalado e validado, o GC não envia dados para operadoras ou laboratórios e não deve apresentar uma operação como transmissão concluída.
 
-## Convênios e elegibilidade
+## Convênios, pacotes e elegibilidade
+
+- `POST /api/v1/lab/panel-prices`: cadastra preço de pacote por convênio e período de vigência. Ao criar pedido com um pacote, o sistema utiliza o preço do pacote quando houver preço vigente; caso contrário, calcula pelos preços individuais dos exames.
+- Os pedidos preservam os IDs dos pacotes solicitados, além dos exames expandidos.
 
 - `POST /api/v1/lab/orders/{order_id}/authorization-checks`: registra uma consulta de elegibilidade/autorização. O modo atual aceita apenas simulação (`simulated=true)); `simulated=false` retorna HTTP 501 até existir adaptador de operadora.
 - `GET /api/v1/lab/orders/{order_id}/authorization-checks`: histórico das verificações.
