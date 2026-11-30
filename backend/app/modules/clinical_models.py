@@ -1,7 +1,7 @@
 """Tenant-scoped clinical workflow models for appointments, records and prescriptions."""
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
-    JSON, Numeric, String, Text, UniqueConstraint, func, true,
+    JSON, String, Text, UniqueConstraint, func, true,
 )
 from app.db.base import Base
 
