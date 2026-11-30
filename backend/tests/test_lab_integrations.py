@@ -257,6 +257,15 @@ def test_payer_order_requires_authorization_before_collection():
     blocked = client.post(f"/api/v1/lab/orders/{order.json()['id']}/appointments",
                           headers=headers, json={"scheduled_at": "2026-12-20T09:00:00"})
     assert blocked.status_code == 409
+    unavailable = client.post(
+        f"/api/v1/lab/orders/{order.json()['id']}/authorization-checks",
+        headers=headers, json={"status": "pending", "provider_key": "tiss", "simulated": False},
+    )
+    assert unavailable.status_code == 501
+    checks = client.get(f"/api/v1/lab/orders/{order.json()['id']}/authorization-checks", headers=headers)
+    assert checks.status_code == 200
+    assert checks.json()[0]["status"] == "integration_unavailable"
+    assert checks.json()[0]["simulated"] is False
     checked = client.post(
         f"/api/v1/lab/orders/{order.json()['id']}/authorization-checks",
         headers=headers, json={"status": "authorized", "provider_key": "mock", "simulated": True},
