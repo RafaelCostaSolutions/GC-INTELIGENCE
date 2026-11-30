@@ -158,3 +158,36 @@ def test_specimen_disposal_requires_controlled_policy_flow():
     )
     assert legacy.status_code == 409
     assert legacy.json()["code"] == "CONTROLLED_DISPOSAL_REQUIRED"
+
+
+def test_payer_panel_price_is_used_when_creating_exam_order():
+    headers = tenant("Lab Panel Pricing")
+    patient = client.post("/api/v1/patients", headers=headers, json={"name": "Patient Panel"}).json()
+    professional = client.post("/api/v1/professionals", headers=headers, json={
+        "name": "Doctor Panel", "kind": "medico",
+    }).json()
+    exam_ids = []
+    for code, name in (("PANEL-A", "Exame A"), ("PANEL-B", "Exame B")):
+        exam = client.post("/api/v1/lab/exams", headers=headers, json={
+            "code": code, "name": name, "area": "Bioquímica", "specimen_type": "sangue",
+        })
+        assert exam.status_code == 201, exam.text
+        exam_ids.append(exam.json()["id"])
+    panel = client.post("/api/v1/lab/panels", headers=headers, json={
+        "code": "PANEL-01", "name": "Perfil metabólico", "exam_ids": exam_ids,
+    })
+    assert panel.status_code == 201, panel.text
+    payer = client.post("/api/v1/lab/payers", headers=headers, json={"name": "Convênio Teste"})
+    assert payer.status_code == 201, payer.text
+    panel_price = client.post("/api/v1/lab/panel-prices", headers=headers, json={
+        "payer_id": payer.json()["id"], "panel_id": panel.json()["id"],
+        "price": 35.50, "valid_from": "2020-01-01",
+    })
+    assert panel_price.status_code == 201, panel_price.text
+    order = client.post("/api/v1/lab/orders", headers=headers, json={
+        "patient_id": patient["id"], "requester_professional_id": professional["id"],
+        "exam_ids": [panel.json()["id"]], "payer_id": payer.json()["id"],
+    })
+    assert order.status_code == 201, order.text
+    assert order.json()["panel_ids"] == [panel.json()["id"]]
+    assert float(order.json()["total_price"]) == 35.50
