@@ -11,7 +11,7 @@ O módulo funciona sem credenciais ou conexões externas. Os fluxos são persist
 - `POST /api/v1/lab/panel-prices`: cadastra preço de pacote por convênio e período de vigência. Ao criar pedido com um pacote, o sistema utiliza o preço do pacote quando houver preço vigente; caso contrário, calcula pelos preços individuais dos exames.
 - Os pedidos preservam os IDs dos pacotes solicitados, além dos exames expandidos.
 
-- `POST /api/v1/lab/orders/{order_id}/authorization-checks`: registra uma consulta de elegibilidade/autorização. O modo atual aceita apenas simulação (`simulated=true)); `simulated=false` retorna HTTP 501 até existir adaptador de operadora.
+- `POST /api/v1/lab/orders/{order_id}/authorization-checks`: registra uma consulta de elegibilidade/autorização. O modo atual aceita apenas simulação (`simulated=true`; `simulated=false` retorna HTTP 501 até existir adaptador de operadora.
 - `GET /api/v1/lab/orders/{order_id}/authorization-checks`: histórico das verificações.
 - `PUT /api/v1/lab/integrations/config`: registra o tipo de adaptador, estado e referência de segredo no cofre. A integração não pode ser habilitada antes da implementação do adaptador.
 - Não armazenar tokens, senhas, chaves privadas ou API keys em `settings_json`. Armazenar o segredo em um cofre externo e informar somente `secret_reference`.
