@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -8,7 +8,7 @@ from app.legacy.auth.deps import current_hospital, get_current_user
 from app.legacy.auth.rbac import Permission, require_permission
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.config.database import get_db
-from app.legacy.infra.sqlalchemy.models.models import User
+from app.legacy.infra.sqlalchemy.models.models import Patient as PatientModel, User
 from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.laudo import LaudoFileRepository
 from app.legacy.infra.sqlalchemy.repositories.patient import PatientRepository
@@ -278,11 +278,25 @@ def list_hospitals(db: Session = Depends(get_db)):
 
 @router.get("/patients", response_model=List[Patient])
 def list_patients(
+    q: Optional[str] = Query(None, min_length=1, max_length=150),
+    cpf: Optional[str] = Query(None, min_length=1, max_length=20),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     hospital_id: int = Depends(current_hospital),
     db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.PATIENTS_READ.value)),
 ):
-    return PatientRepository(db, hospital_id).list_all()
+    query = db.query(PatientModel).filter(
+        PatientModel.hospital_id == hospital_id, PatientModel.active.is_(True)
+    )
+    if cpf:
+        digits = "".join(character for character in cpf if character.isdigit())
+        query = query.filter(PatientModel.cpf == digits)
+    elif q:
+        from sqlalchemy import or_
+        term = f"%{q.strip()}%"
+        query = query.filter(or_(PatientModel.name.ilike(term), PatientModel.cpf.ilike(term)))
+    return query.order_by(PatientModel.name).offset(offset).limit(limit).all()
 
 
 @router.get("/patients/{id}", response_model=Patient)
