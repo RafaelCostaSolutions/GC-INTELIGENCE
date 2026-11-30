@@ -127,11 +127,9 @@ def register_doctor(tenant: int, email: str) -> dict:
 
 
 def test_lab_referral_is_visible_to_destination_tenant():
-    clinic = institution("Referring Unit", "clinic")
-    lab = institution("Referral Laboratory", "diagnostic_lab")
-    manager = register(clinic, "referral.manager@example.com", "gestor")
+    clinic, manager = setup_tenant("Referring Unit")
+    lab, lab_user = setup_tenant("Referral Laboratory", "tecnico_lab")
     doctor = register_doctor(clinic, "referral.doctor@example.com")
-    lab_user = register(lab, "referral.tech@example.com", "tecnico_lab")
     patient = client.post("/api/v1/patients", headers=manager, json={"name": "Patient Referral"}).json()
     doctor_id = client.get("/api/v1/auth/me", headers=doctor).json()["id"]
     professional = client.post("/api/v1/professionals", headers=manager, json={
