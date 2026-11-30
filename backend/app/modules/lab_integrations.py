@@ -1,4 +1,5 @@
-# mypy: disable-error-code="no-untyped-def"
+# mypy: disable-error-code="no-untyped-def,arg-type,assignment,union-attr,attr-defined"
+# SQLAlchemy 1.x Column declarations in these legacy-compatible models are not Mapped-typed.
 """Tenant-scoped integration contracts for insurers and support laboratories.
 
 External network calls are intentionally represented by persisted adapter workflows.
