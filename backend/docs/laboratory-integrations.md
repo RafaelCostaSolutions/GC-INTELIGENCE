@@ -2,6 +2,8 @@
 
 ## Princípio
 
+Os contratos tipados para os adaptadores estão em `app/modules/lab_adapter_contracts.py`: `InsurerEligibilityAdapter`, `SupportLaboratoryAdapter` e `LabelPrinterAdapter`. Eles definem os payloads internos e as respostas normalizadas sem acoplar o domínio a um fornecedor. Nenhum adaptador de rede concreto é incluído nesta entrega.
+
 O módulo funciona sem credenciais ou conexões externas. Os fluxos são persistidos no banco e expõem pontos de extensão para adaptadores. Enquanto um adaptador real não for instalado e validado, o GC não envia dados para operadoras ou laboratórios e não deve apresentar uma operação como transmissão concluída.
 
 ## Convênios, pacotes e elegibilidade
