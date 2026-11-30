@@ -41,7 +41,7 @@ O backend é uma parte do GC Intelligence; não representa sozinho todo o produt
 - `hospital_id` é a chave canônica de tenant em todas as tabelas pertencentes a uma instituição.
 - O campo `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário.
 - Não criar um `clinic_id` paralelo: clínicas e laboratórios também são instituições representadas pelo registro de `hospitals`.
-- O tenant é derivado da identidade autenticada. O cliente não pode escolher livremente o `hospital_id) para consultar ou gravar dados.
+- O tenant é derivado da identidade autenticada. O cliente não pode escolher livremente o `hospital_id` para consultar ou gravar dados.
 - PostgreSQL Row-Level Security (RLS) complementa os filtros da API. As tabelas institucionais devem possuir políticas de isolamento.
 - A role de runtime `gc_app` deve operar sem privilégios de superusuário e sem `BYPASSRLS`. A credencial de migração é separada da credencial de runtime.
 
