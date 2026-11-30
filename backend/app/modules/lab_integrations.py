@@ -88,6 +88,8 @@ def create_authorization_check(order_id: int, body: EligibilityCheck, request: R
     order = db.query(LabOrder).filter_by(id=order_id, hospital_id=tenant).first()
     if order is None:
         raise not_found("Pedido de exame")
+    if not body.simulated:
+        raise ApiError(501, "ADAPTER_NOT_CONFIGURED", "Integração real com operadora ainda não está configurada")
     if order.payer_id is None:
         raise ApiError(409, "PAYER_REQUIRED", "Pedido não possui convênio associado")
     row = LabAuthorizationCheck(
@@ -148,9 +150,8 @@ def dispatch_support_referral(referral_id: int, body: ReferralDispatch, request:
         raise not_found("Encaminhamento ao laboratório de apoio")
     if row.status != "prepared":
         raise ApiError(409, "INVALID_REFERRAL_STATE", "Encaminhamento já enviado ou encerrado")
-    # Adapter dispatch is deliberately not a network call until a real adapter is configured.
-    row.status = "sent"
-    row.sent_at = datetime.now(UTC)
+    # Queue only: no external network call is performed by the built-in adapter.
+    row.status = "queued"
     row.external_reference = body.external_reference
     order = db.query(LabOrder).filter_by(id=row.order_id, hospital_id=tenant).first()
     if order:
@@ -167,8 +168,8 @@ def receive_support_referral_result(referral_id: int, body: ReferralResult, requ
     row = db.query(LabSupportReferral).filter_by(id=referral_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Encaminhamento ao laboratório de apoio")
-    if row.status != "sent":
-        raise ApiError(409, "INVALID_REFERRAL_STATE", "Só é possível receber resultado de encaminhamento enviado")
+    if row.status not in ("queued", "sent"):
+        raise ApiError(409, "INVALID_REFERRAL_STATE", "Encaminhamento não está aguardando resultado")
     row.status = "result_received"
     row.result_reference = body.result_reference
     row.result_metadata = body.result_metadata
@@ -193,7 +194,8 @@ def upsert_specimen_policy(specimen_type: str, body: SpecimenPolicyInput, reques
     row.disposal_requires_manager = body.disposal_requires_manager
     row.active = True
     row.updated_by = user.id
-    audit(db, tenant, user, request, "lab.specimen_policy.updated", "lab_specimen_policy", row.id or 0,
+    db.flush()
+    audit(db, tenant, user, request, "lab.specimen_policy.updated", "lab_specimen_policy", row.id,
           {"specimen_type": specimen_type, "retention_hours": body.retention_hours,
            "disposal_requires_manager": body.disposal_requires_manager})
     db.commit()
@@ -264,6 +266,8 @@ def controlled_disposal(specimen_id: int, body: DisposalApprovalInput, request: 
 
 @router.put("/lab/integrations/config")
 def configure_lab_integration(body: IntegrationConfigInput, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    if body.enabled:
+        raise ApiError(501, "ADAPTER_NOT_CONFIGURED", "O adaptador ainda não executa comunicação externa; mantenha a integração desabilitada")
     row = db.query(LabIntegrationConfig).filter_by(hospital_id=tenant, integration_type=body.integration_type).first()
     if row is None:
         row = LabIntegrationConfig(hospital_id=tenant, integration_type=body.integration_type,
