@@ -256,9 +256,34 @@ def upgrade():
         for table in tenant_tables:
             op.execute(sa.text(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY'))
             op.execute(sa.text(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY'))
-            op.execute(sa.text(f"""CREATE POLICY tenant_isolation ON "{table}" FOR ALL
-                USING (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
-                WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
+            if table == "exam_orders":
+                op.execute(sa.text("""CREATE POLICY tenant_isolation ON exam_orders FOR ALL
+                    USING (
+                        hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
+                        OR destination_hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
+                    )
+                    WITH CHECK (
+                        hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
+                        OR destination_hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
+                    )"""))
+            else:
+                op.execute(sa.text(f"""CREATE POLICY tenant_isolation ON "{table}" FOR ALL
+                    USING (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
+                    WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
+        op.execute(sa.text("""
+            CREATE FUNCTION gc_prevent_signed_prescription_mutation() RETURNS trigger
+            LANGUAGE plpgsql AS $
+            BEGIN
+                IF OLD.status = 'signed' THEN
+                    RAISE EXCEPTION 'signed_prescription_immutable';
+                END IF;
+                RETURN NEW;
+            END;
+            $;
+            CREATE TRIGGER trg_signed_prescription_immutable
+            BEFORE UPDATE OR DELETE ON prescriptions
+            FOR EACH ROW EXECUTE FUNCTION gc_prevent_signed_prescription_mutation();
+        """))
 
 
 def downgrade():
@@ -270,6 +295,8 @@ def downgrade():
         "professional_specialties", "specialties",
     )
     if op.get_bind().dialect.name == "postgresql":
+        op.execute(sa.text("DROP TRIGGER IF EXISTS trg_signed_prescription_immutable ON prescriptions"))
+        op.execute(sa.text("DROP FUNCTION IF EXISTS gc_prevent_signed_prescription_mutation()"))
         for table in tenant_tables:
             op.execute(sa.text(f'DROP POLICY IF EXISTS tenant_isolation ON "{table}"'))
             op.execute(sa.text(f'ALTER TABLE "{table}" NO FORCE ROW LEVEL SECURITY'))
