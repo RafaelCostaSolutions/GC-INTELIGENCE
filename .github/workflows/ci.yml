@@ -7,7 +7,7 @@ on:
     branches: [main, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
