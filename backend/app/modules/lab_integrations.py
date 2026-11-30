@@ -7,6 +7,7 @@ The default adapter is simulated/manual; no real insurer or laboratory is contac
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -46,7 +47,7 @@ class EligibilityCheck(BaseModel):
 class PanelPriceInput(BaseModel):
     payer_id: int
     panel_id: int
-    price: float = Field(ge=0)
+    price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     valid_from: date
     valid_until: date | None = None
 
