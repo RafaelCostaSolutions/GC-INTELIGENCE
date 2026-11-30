@@ -1,4 +1,4 @@
-"""Payer-specific panel pricing and order panel references.
+"""Payer-specific panel pricing.
 
 Revision ID: 0013
 Revises: 0012
@@ -14,10 +14,6 @@ depends_on = None
 
 def upgrade():
     bind = op.get_bind()
-    op.add_column(
-        "lab_orders",
-        sa.Column("panel_ids", sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
-    )
     from app.db.base import Base
     from app.modules import lab_models  # noqa: F401
     from app.modules import lab_integration_models  # noqa: F401
@@ -42,4 +38,3 @@ def downgrade():
     from app.modules import lab_models  # noqa: F401
     from app.modules import lab_integration_models  # noqa: F401
     Base.metadata.drop_all(bind=bind, tables=[Base.metadata.tables["lab_panel_prices"]], checkfirst=True)
-    op.drop_column("lab_orders", "panel_ids")
