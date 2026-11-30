@@ -184,6 +184,7 @@ class ExamOrder(Base):
     destination_hospital_id = Column(Integer, ForeignKey("hospitals.id"), nullable=True)
     encounter_id = Column(Integer, ForeignKey("encounters.id"), nullable=True)
     items = Column(JSON, nullable=False)
+    patient_context = Column(JSON, nullable=True)
     clinical_justification = Column(Text)
     priority = Column(String(16), nullable=False, server_default="routine")
     status = Column(String(16), nullable=False, server_default="requested")
