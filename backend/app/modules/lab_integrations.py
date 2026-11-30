@@ -66,6 +66,19 @@ class DisposalApprovalInput(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
 
+def _contains_secret_key(value: object) -> bool:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            normalized = str(key).lower().replace("-", "_")
+            if any(term in normalized for term in ("password", "token", "secret", "api_key", "apikey", "private_key", "client_secret")):
+                return True
+            if _contains_secret_key(nested):
+                return True
+    elif isinstance(value, list):
+        return any(_contains_secret_key(item) for item in value)
+    return False
+
+
 class IntegrationConfigInput(BaseModel):
     integration_type: Literal["insurer", "support_lab", "label_printer"]
     adapter_key: str = Field(min_length=2, max_length=80)
@@ -266,6 +279,8 @@ def controlled_disposal(specimen_id: int, body: DisposalApprovalInput, request: 
 
 @router.put("/lab/integrations/config")
 def configure_lab_integration(body: IntegrationConfigInput, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    if _contains_secret_key(body.settings_json):
+        raise ApiError(422, "SECRET_REFERENCE_REQUIRED", "Credenciais devem ser armazenadas em cofre e referenciadas por secret_reference")
     if body.enabled:
         raise ApiError(501, "ADAPTER_NOT_CONFIGURED", "O adaptador ainda não executa comunicação externa; mantenha a integração desabilitada")
     row = db.query(LabIntegrationConfig).filter_by(hospital_id=tenant, integration_type=body.integration_type).first()
