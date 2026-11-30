@@ -122,3 +122,39 @@ def test_lab_integration_rejects_plaintext_credentials():
     })
     assert response.status_code == 422
     assert response.json()["code"] == "SECRET_REFERENCE_REQUIRED"
+
+
+def test_specimen_disposal_requires_controlled_policy_flow():
+    headers = tenant("Lab Controlled Disposal")
+    patient = client.post("/api/v1/patients", headers=headers, json={"name": "Patient Disposal"}).json()
+    professional = client.post("/api/v1/professionals", headers=headers, json={
+        "name": "Doctor Disposal", "kind": "medico",
+    }).json()
+    exam = client.post("/api/v1/lab/exams", headers=headers, json={
+        "code": "DISP-01", "name": "Exame descarte", "area": "Laboratório",
+        "specimen_type": "sangue",
+    }).json()
+    order = client.post("/api/v1/lab/orders", headers=headers, json={
+        "patient_id": patient["id"], "requester_professional_id": professional["id"],
+        "exam_ids": [exam["id"]],
+    }).json()
+    policy = client.put("/api/v1/lab/specimen-policies/sangue", headers=headers, json={
+        "retention_hours": 0, "disposal_requires_manager": True,
+    })
+    assert policy.status_code == 200, policy.text
+    specimen = client.post(f"/api/v1/lab/orders/{order['id']}/specimens", headers=headers, json={
+        "specimen_type": "sangue",
+    })
+    assert specimen.status_code == 201, specimen.text
+    disposed = client.post(
+        f"/api/v1/lab/specimens/{specimen.json()['id']}/controlled-disposal",
+        headers=headers, json={"reason": "Descarte após validação"},
+    )
+    assert disposed.status_code == 200, disposed.text
+    assert disposed.json()["status"] == "disposed"
+    legacy = client.post(
+        f"/api/v1/lab/specimens/{specimen.json()['id']}/dispose",
+        headers=headers, json={"reason": "Tentativa pelo endpoint legado"},
+    )
+    assert legacy.status_code == 409
+    assert legacy.json()["code"] == "CONTROLLED_DISPOSAL_REQUIRED"
