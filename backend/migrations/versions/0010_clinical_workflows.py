@@ -205,6 +205,7 @@ def upgrade():
         sa.Column("destination_hospital_id", sa.Integer(), sa.ForeignKey("hospitals.id")),
         sa.Column("encounter_id", sa.Integer(), sa.ForeignKey("encounters.id")),
         sa.Column("items", sa.JSON(), nullable=False),
+        sa.Column("patient_context", sa.JSON()),
         sa.Column("clinical_justification", sa.Text()),
         sa.Column("priority", sa.String(16), nullable=False, server_default="routine"),
         sa.Column("status", sa.String(16), nullable=False, server_default="requested"),
