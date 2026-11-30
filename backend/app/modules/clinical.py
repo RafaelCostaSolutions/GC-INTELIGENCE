@@ -733,8 +733,7 @@ def create_prescription(
     db.commit()
     db.refresh(row)
     return {"prescription": row, "safety_alerts": alerts,
-            "safety_notice": "Verificação baseada apenas nas alergias cadastradas e nas regras locais habilitadas
-            não substitui revisão farmacêutica/clínica."}
+            "safety_notice": "Verificação baseada apenas nas alergias cadastradas e nas regras locais habilitadas; não substitui revisão farmacêutica/clínica."}
 
 
 @router.patch("/prescriptions/{prescription_id}")
