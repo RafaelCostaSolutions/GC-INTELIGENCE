@@ -260,10 +260,13 @@ def _medication_alerts(
                                    "message": rule.description})
 
     for alert in alerts:
-        db.add(MedicationSafetyAlert(
+        row = MedicationSafetyAlert(
             hospital_id=tenant, patient_id=patient_id, prescription_id=prescription_id,
             alert_type=alert["type"], severity=alert["severity"], message=alert["message"],
-        ))
+        )
+        db.add(row)
+        db.flush()
+        alert["id"] = row.id
     return alerts
 
 
