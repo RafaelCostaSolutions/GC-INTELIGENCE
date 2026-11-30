@@ -350,5 +350,7 @@ def specimen_label(specimen_id: int, tenant: int = Depends(current_hospital), db
     if specimen is None:
         raise not_found("Amostra")
     # ZPL is returned as a print-ready payload; the frontend/device performs physical printing.
-    zpl = f"^XA^FO30,30^A0N,32,32^FDGC Intelligence^FS^FO30,80^BY2^BCN,90,Y,N,N^FD{specimen.barcode}^FS^FO30,190^A0N,24,24^FD{specimen.specimen_type}^FS^XZ"
-    return {"barcode": specimen.barcode, "format": "ZPL", "payload": zpl, "physical_print_performed": False}
+    safe_barcode = "".join(char for char in specimen.barcode if char.isalnum() or char in "-_")[:80]
+    safe_type = "".join(char if char.isalnum() or char in " -_/" else " " for char in specimen.specimen_type)[:80]
+    zpl = f"^XA^FO30,30^A0N,32,32^FDGC Intelligence^FS^FO30,80^BY2^BCN,90,Y,N,N^FD{safe_barcode}^FS^FO30,190^A0N,24,24^FD{safe_type}^FS^XZ"
+    return {"barcode": safe_barcode, "format": "ZPL", "payload": zpl, "physical_print_performed": False}
