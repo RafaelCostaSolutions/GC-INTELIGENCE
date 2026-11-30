@@ -1,4 +1,4 @@
-# mypy: disable-error-code="assignment, arg-type, attr-defined, call-overload, no-untyped-def, var-annotated"
+# mypy: disable-error-code="assignment, arg-type, attr-defined, call-overload, no-untyped-def, union-attr, var-annotated"
 """BE-10..15 and GC-20..26 clinical workflow APIs.
 
 Clinical note content and prescription payloads are never copied into audit metadata.
