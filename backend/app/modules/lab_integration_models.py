@@ -141,3 +141,19 @@ class LabPanelPrice(Base):
     active = Column(Boolean, nullable=False, server_default=true())
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class LabCollectionHistory(Base):
+    __tablename__ = "lab_collection_history"
+    __table_args__ = (
+        Index("ix_lab_collection_history_timeline", "hospital_id", "appointment_id", "created_at"),
+    )
+    id = Column(Integer, primary_key=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    appointment_id = Column(Integer, ForeignKey("lab_collection_appointments.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_type = Column(String(24), nullable=False)
+    previous_scheduled_at = Column(DateTime(timezone=True))
+    new_scheduled_at = Column(DateTime(timezone=True))
+    reason = Column(String(500))
+    actor_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
