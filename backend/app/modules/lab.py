@@ -385,23 +385,12 @@ def dispose_specimen(specimen_id: int, body: ReasonBody, request: Request, tenan
 
 @router.post("/lab/orders/{order_id}/send-to-support")
 def send_to_support_lab(order_id: int, body: SupportSend, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
-    order = _order(db, tenant, order_id)
-    support = db.query(LabSupport).filter_by(id=body.support_lab_id, hospital_id=tenant, active=True).first()
-    if support is None: raise not_found("Laboratório de apoio")
-    sent_at = body.sent_at or datetime.now(UTC)
-    order.status = "processing"
-    _audit(db, tenant, user, request, "lab.order.sent_to_support", "lab_order", order.id, {"support_lab_id": support.id, "sent_at": sent_at.isoformat()})
-    db.commit()
-    return {"order_id": order.id, "support_lab_id": support.id, "sent_at": sent_at, "status": order.status}
+    raise ApiError(409, "PERSISTENT_REFERRAL_REQUIRED", "Utilize o fluxo persistente de encaminhamento em /lab/orders/{order_id}/support-referrals")
 
 
 @router.post("/lab/orders/{order_id}/support-result")
 def receive_support_result(order_id: int, body: SupportResult, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
-    order = _order(db, tenant, order_id)
-    if order.status not in ("processing", "collected", "received"): raise ApiError(409, "INVALID_ORDER_STATE", "Pedido não aguarda resultado externo")
-    order.status = "completed"
-    _audit(db, tenant, user, request, "lab.order.support_result_received", "lab_order", order.id, {"result_reference": body.result_reference, "returned_at": (body.returned_at or datetime.now(UTC)).isoformat()})
-    db.commit(); db.refresh(order); return order
+    raise ApiError(409, "PERSISTENT_REFERRAL_REQUIRED", "Registre o resultado no encaminhamento persistente do laboratório de apoio")
 
 
 @router.get("/lab/specimens/{specimen_id}/history")
