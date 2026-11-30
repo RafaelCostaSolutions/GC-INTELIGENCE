@@ -146,10 +146,24 @@ def create_authorization_check(order_id: int, body: EligibilityCheck, request: R
     order = db.query(LabOrder).filter_by(id=order_id, hospital_id=tenant).first()
     if order is None:
         raise not_found("Pedido de exame")
-    if not body.simulated:
-        raise ApiError(501, "ADAPTER_NOT_CONFIGURED", "Integração real com operadora ainda não está configurada")
     if order.payer_id is None:
         raise ApiError(409, "PAYER_REQUIRED", "Pedido não possui convênio associado")
+    if not body.simulated:
+        failed = LabAuthorizationCheck(
+            hospital_id=tenant, order_id=order.id, payer_id=order.payer_id,
+            provider_key=body.provider_key, status="integration_unavailable",
+            external_reference=body.external_reference, simulated=False,
+            request_metadata={"order_id": order.id, "payer_id": order.payer_id},
+            response_metadata={"error_code": "ADAPTER_NOT_CONFIGURED"},
+            checked_by=user.id,
+        )
+        db.add(failed)
+        db.flush()
+        audit(db, tenant, user, request, "lab.authorization.integration_failed",
+              "lab_authorization_check", failed.id,
+              {"provider_key": body.provider_key, "error_code": "ADAPTER_NOT_CONFIGURED"})
+        db.commit()
+        raise ApiError(501, "ADAPTER_NOT_CONFIGURED", "Integração real com operadora ainda não está configurada")
     row = LabAuthorizationCheck(
         hospital_id=tenant, order_id=order.id, payer_id=order.payer_id,
         provider_key=body.provider_key, status=body.status,
