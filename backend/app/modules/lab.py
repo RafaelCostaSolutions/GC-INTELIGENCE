@@ -22,7 +22,7 @@ from app.modules.lab_models import (
     LabExam, LabPayer, LabPrice, LabPanel, LabSupport, LabOrder,
     LabCollectionAppointment, LabSpecimen, LabSpecimenEvent,
 )
-from app.modules.lab_integration_models import LabPanelPrice
+from app.modules.lab_integration_models import LabCollectionHistory, LabPanelPrice
 
 router = APIRouter()
 LAB_ROLES = (Role.ADMIN.value, Role.GESTOR.value, Role.MEDICO.value, Role.ENFERMEIRO.value, Role.RECEPCIONISTA.value, Role.TECNICO_LAB.value)
