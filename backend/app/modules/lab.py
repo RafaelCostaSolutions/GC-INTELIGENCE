@@ -1,4 +1,5 @@
-# mypy: disable-error-code="no-untyped-def"
+# mypy: disable-error-code="no-untyped-def,arg-type,assignment,union-attr,attr-defined"
+# SQLAlchemy 1.x Column declarations in these legacy-compatible models are not Mapped-typed.
 """BE-40..47 laboratory APIs. All queries are tenant-scoped and sensitive changes audited."""
 from __future__ import annotations
 
