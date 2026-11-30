@@ -277,6 +277,11 @@ def schedule_collection(order_id: int, body: CollectionCreate, request: Request,
     order = _order(db, tenant, order_id)
     if order.authorization_status in ("pending", "denied"):
         raise ApiError(409, "AUTHORIZATION_REQUIRED", "Pedido sem autorização válida")
+    existing = db.query(LabCollectionAppointment).filter_by(
+        hospital_id=tenant, order_id=order.id, status="scheduled"
+    ).first()
+    if existing:
+        raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Pedido já possui coleta agendada; utilize a remarcação")
     row = LabCollectionAppointment(hospital_id=tenant, order_id=order.id, scheduled_at=body.scheduled_at, created_by=user.id)
     order.status = "scheduled"
     db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.collection.scheduled", "lab_collection_appointment", row.id)
@@ -287,6 +292,14 @@ def schedule_collection(order_id: int, body: CollectionCreate, request: Request,
 def change_collection(appointment_id: int, body: CollectionChange, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = db.query(LabCollectionAppointment).filter_by(id=appointment_id, hospital_id=tenant, status="scheduled").first()
     if row is None: raise not_found("Agendamento ativo")
+    conflict = db.query(LabCollectionAppointment).filter(
+        LabCollectionAppointment.hospital_id == tenant,
+        LabCollectionAppointment.order_id == row.order_id,
+        LabCollectionAppointment.status == "scheduled",
+        LabCollectionAppointment.id != row.id,
+    ).first()
+    if conflict:
+        raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Já existe outro agendamento ativo para este pedido")
     row.scheduled_at = body.scheduled_at; row.change_reason = body.reason
     _audit(db, tenant, user, request, "lab.collection.rescheduled", "lab_collection_appointment", row.id, {"reason": body.reason})
     db.commit(); db.refresh(row); return row
