@@ -16,7 +16,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -79,12 +79,6 @@ def _appointment_conflict(
     professional_id: int, room_id: int | None, exclude_id: int | None = None,
 ) -> bool:
     end = start + timedelta(minutes=duration)
-    query = db.query(Appointment).filter(
-        Appointment.hospital_id == tenant,
-        Appointment.status.notin_(("cancelled", "no_show")),
-        Appointment.scheduled_at < end,
-        Appointment.scheduled_at + timedelta(minutes=duration) > start,
-    )
     # Portable overlap check: fetch the bounded same-day candidate set and
     # compare end times in Python (works on PostgreSQL and SQLite).
     candidates = db.query(Appointment).filter(
@@ -96,8 +90,10 @@ def _appointment_conflict(
     for item in candidates:
         if exclude_id is not None and item.id == exclude_id:
             continue
-        item_end = item.scheduled_at + timedelta(minutes=item.duration_minutes)
-        overlaps = start < item_end and item.scheduled_at < end
+        item_start = item.scheduled_at.replace(tzinfo=None) if item.scheduled_at.tzinfo else item.scheduled_at
+        start_cmp = start.replace(tzinfo=None) if start.tzinfo else start
+        item_end = item_start + timedelta(minutes=item.duration_minutes)
+        overlaps = start_cmp < item_end and item_start < end.replace(tzinfo=None)
         if overlaps and (
             item.professional_id == professional_id
             or (room_id is not None and item.room_id == room_id)
@@ -230,6 +226,19 @@ def _medication_alerts(
         str(item.get("active_ingredient") or "").strip().casefold()
         for item in items if item.get("active_ingredient")
     ]
+    previous = db.query(Prescription).filter(
+        Prescription.hospital_id == tenant, Prescription.patient_id == patient_id,
+        Prescription.status == "signed",
+    ).all()
+    existing_ingredients = {
+        str(item.get("active_ingredient") or "").strip().casefold()
+        for prescription in previous for item in (prescription.items or [])
+        if item.get("active_ingredient")
+    }
+    for ingredient in ingredients:
+        if ingredient in existing_ingredients:
+            alerts.append({"type": "duplicate", "severity": "warning",
+                           "message": f"Ingrediente já consta em prescrição assinada anterior: {ingredient}"})
     seen: set[str] = set()
     for ingredient in ingredients:
         if ingredient in seen:
@@ -261,25 +270,6 @@ def _medication_alerts(
             alert_type=alert["type"], severity=alert["severity"], message=alert["message"],
         ))
     return alerts
-
-
-@router.get("/patients")
-def search_patients(
-    q: str | None = Query(default=None, min_length=1, max_length=150),
-    cpf: str | None = Query(default=None, min_length=1, max_length=20),
-    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*CLINICAL_ROLES)),
-):
-    query = db.query(Patient).filter(Patient.hospital_id == tenant, Patient.active.is_(True))
-    if cpf:
-        digits = _cpf_digits(cpf)
-        query = query.filter(Patient.cpf == digits)
-    elif q:
-        term = f"%{q.strip()}%"
-        query = query.filter(or_(Patient.name.ilike(term), Patient.cpf.ilike(term)))
-    rows = query.order_by(Patient.name).offset(offset).limit(limit).all()
-    return {"items": rows, "limit": limit, "offset": offset}
 
 
 @router.post("/specialties", status_code=201)
@@ -574,14 +564,15 @@ def create_prescription(
     ).first() is None:
         raise not_found("Atendimento")
     items = [item.model_dump() for item in body.items]
-    control = f"GC-{date.today():%Y%m%d}-{uuid.uuid4().hex[:12].upper()}" if body.prescription_type != "standard" else None
     row = Prescription(
         hospital_id=tenant, patient_id=body.patient_id, professional_id=body.professional_id,
         encounter_id=body.encounter_id, prescription_type=body.prescription_type,
-        control_number=control, items=items, instructions=body.instructions,
+        items=items, instructions=body.instructions,
         created_by=user.id, status="draft",
     )
     db.add(row); db.flush()
+    if body.prescription_type != "standard":
+        row.control_number = f"GC-{date.today().year}-{tenant:04d}-{row.id:08d}"
     alerts = _medication_alerts(db, tenant, body.patient_id, row.id, items)
     _audit(db, tenant, user, request, "prescription.created", "prescription", row.id,
            {"item_count": len(items), "prescription_type": row.prescription_type})
@@ -819,7 +810,7 @@ def _send_whatsapp(phone: str, text: str) -> tuple[str | None, str | None]:
 
 
 def _deliver_notification(
-    db_url: str, delivery_id: int, tenant: int, phone: str, message: str,
+    delivery_id: int, tenant: int, phone: str, message: str,
 ) -> None:
     # A short-lived independent session is used by the background worker.
     from app.db.session import SessionLocal
@@ -861,8 +852,8 @@ def _queue_whatsapp(
         requested_by=user.id, status="queued",
     )
     db.add(row); db.flush()
-    message = f"GC Intelligence: você possui uma {label} disponível. Acesse o portal seguro da instituição para consultar o documento."
-    background.add_task(_deliver_notification, "", row.id, tenant, patient.phone, message)
+    message = f"GC Intelligence: você possui uma {label} disponível. Acesse o portal seguro da instituição: {settings.frontend_base_url}"
+    background.add_task(_deliver_notification, row.id, tenant, patient.phone, message)
     _audit(db, tenant, user, request, "whatsapp.notification.queued", "prescription_delivery", row.id,
            {"document_type": label, "destination": row.destination_masked})
     return row
