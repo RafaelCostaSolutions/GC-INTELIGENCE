@@ -71,10 +71,14 @@ def _appointment_conflict(
     for item in candidates:
         if exclude_id is not None and item.id == exclude_id:
             continue
-        item_start = item.scheduled_at.replace(tzinfo=None) if item.scheduled_at.tzinfo else item.scheduled_at
-        start_cmp = start.replace(tzinfo=None) if start.tzinfo else start
+        item_start = (
+            item.scheduled_at.astimezone(UTC).replace(tzinfo=None)
+            if item.scheduled_at.tzinfo else item.scheduled_at
+        )
+        start_cmp = start.astimezone(UTC).replace(tzinfo=None) if start.tzinfo else start
+        end_cmp = end.astimezone(UTC).replace(tzinfo=None) if end.tzinfo else end
         item_end = item_start + timedelta(minutes=item.duration_minutes)
-        overlaps = start_cmp < item_end and item_start < end.replace(tzinfo=None)
+        overlaps = start_cmp < item_end and item_start < end_cmp
         if overlaps and (
             item.professional_id == professional_id
             or (room_id is not None and item.room_id == room_id)
@@ -711,7 +715,9 @@ def create_prescription(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
     _patient(db, tenant, body.patient_id)
-    _professional(db, tenant, body.professional_id)
+    professional = _professional(db, tenant, body.professional_id)
+    if user.role != Role.ADMIN.value and professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "O profissional autenticado não corresponde ao prescritor informado")
     if body.encounter_id and db.query(Encounter).filter_by(
         id=body.encounter_id, hospital_id=tenant, patient_id=body.patient_id, status="open"
     ).first() is None:
@@ -810,8 +816,8 @@ def sign_prescription(
         raise ApiError(503, "SIGNING_NOT_CONFIGURED", "Chave de assinatura não configurada")
     canonical = json.dumps({
         "hospital_id": tenant, "prescription_id": row.id, "patient_id": row.patient_id,
-        "professional_id": row.professional_id, "type": row.prescription_type,
-        "items": row.items, "instructions": row.instructions,
+        "professional_id": row.professional_id, "signed_by": user.id,
+        "type": row.prescription_type, "items": row.items, "instructions": row.instructions,
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     row.signature_hash = hmac.new(
         settings.signing_key.get_secret_value().encode(), canonical, hashlib.sha256
@@ -840,8 +846,8 @@ def verify_prescription_signature(
         return {"valid": False, "reason": "signature_unavailable"}
     canonical = json.dumps({
         "hospital_id": tenant, "prescription_id": row.id, "patient_id": row.patient_id,
-        "professional_id": row.professional_id, "type": row.prescription_type,
-        "items": row.items, "instructions": row.instructions,
+        "professional_id": row.professional_id, "signed_by": row.signed_by,
+        "type": row.prescription_type, "items": row.items, "instructions": row.instructions,
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     expected = hmac.new(
         settings.signing_key.get_secret_value().encode(), canonical, hashlib.sha256
@@ -902,7 +908,9 @@ def create_exam_order(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
     _patient(db, tenant, body.patient_id)
-    _professional(db, tenant, body.requesting_professional_id)
+    professional = _professional(db, tenant, body.requesting_professional_id)
+    if user.role != Role.ADMIN.value and professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "O profissional autenticado não corresponde ao solicitante")
     if body.destination_hospital_id:
         destination = db.query(Hospital).filter_by(id=body.destination_hospital_id).first()
         if destination is None or destination.institution_type not in ("diagnostic_lab", "hospital"):
@@ -1126,7 +1134,9 @@ def global_search(
     return {
         "query": q,
         "results": {
-            "patients": [{"id": x.id, "name": x.name, "cpf": x.cpf} for x in patients],
+            "patients": [{"id": x.id, "name": x.name,
+                          "cpf_masked": (f"***.***.***-{x.cpf[-2:]}" if x.cpf and len(x.cpf) >= 2 else None)}
+                         for x in patients],
             "professionals": [{"id": x.id, "name": x.name, "specialty": x.specialty} for x in professionals],
             "appointments": [{"id": x.id, "scheduled_at": x.scheduled_at, "status": x.status,
                               "patient_id": x.patient_id} for x in appointments],
