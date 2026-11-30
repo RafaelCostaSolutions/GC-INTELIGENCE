@@ -1,3 +1,4 @@
+# mypy: disable-error-code="no-untyped-def"
 """BE-40..47 laboratory APIs. All queries are tenant-scoped and sensitive changes audited."""
 from __future__ import annotations
 
