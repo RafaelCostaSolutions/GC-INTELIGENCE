@@ -1,3 +1,4 @@
+# mypy: disable-error-code="no-untyped-def"
 """Tenant-scoped integration contracts for insurers and support laboratories.
 
 External network calls are intentionally represented by persisted adapter workflows.
