@@ -170,9 +170,12 @@ def create_exam(body: ExamCreate, request: Request, tenant: int = Depends(curren
     if db.query(LabExam).filter_by(hospital_id=tenant, code=body.code).first():
         raise ApiError(409, "CONFLICT", "Código de exame já cadastrado")
     row = LabExam(hospital_id=tenant, created_by=user.id, **body.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+db.flush()
     _audit(db, tenant, user, request, "lab.exam.created", "lab_exam", row.id, {"code": row.code, "version": row.version})
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.patch("/lab/exams/{exam_id}")
@@ -185,14 +188,20 @@ def update_exam(exam_id: int, body: ExamUpdate, request: Request, tenant: int = 
         setattr(row, key, value)
     row.updated_at = datetime.now(UTC)
     _audit(db, tenant, user, request, "lab.exam.updated", "lab_exam", row.id, {"changed_fields": sorted(changes), "version": row.version})
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/payers", status_code=201)
 def create_payer(body: PayerCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
     row = LabPayer(hospital_id=tenant, name=body.name.strip())
-    db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.payer.created", "lab_payer", row.id)
-    db.commit(); db.refresh(row); return row
+    db.add(row)
+db.flush()
+_audit(db, tenant, user, request, "lab.payer.created", "lab_payer", row.id)
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/prices", status_code=201)
@@ -201,36 +210,53 @@ def create_price(body: PriceCreate, request: Request, tenant: int = Depends(curr
         raise ApiError(422, "VALIDATION_ERROR", "Vigência final anterior à inicial")
     _exam(db, tenant, body.exam_id)
     payer = db.query(LabPayer).filter_by(id=body.payer_id, hospital_id=tenant, active=True).first()
-    if payer is None: raise not_found("Convênio")
+    if payer is None:
+        raise not_found("Convênio")
     overlap = db.query(LabPrice).filter(LabPrice.hospital_id == tenant, LabPrice.payer_id == body.payer_id, LabPrice.exam_id == body.exam_id, LabPrice.active.is_(True), LabPrice.valid_from <= (body.valid_until or date.max), (LabPrice.valid_until.is_(None)) | (LabPrice.valid_until >= body.valid_from)).first()
-    if overlap: raise ApiError(409, "CONFLICT", "Já existe preço com vigência sobreposta")
+    if overlap:
+        raise ApiError(409, "CONFLICT", "Já existe preço com vigência sobreposta")
     row = LabPrice(hospital_id=tenant, created_by=user.id, **body.model_dump())
-    db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.price.created", "lab_price", row.id)
-    db.commit(); db.refresh(row); return row
+    db.add(row)
+db.flush()
+_audit(db, tenant, user, request, "lab.price.created", "lab_price", row.id)
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/panels", status_code=201)
 def create_panel(body: PanelCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
-    if len(set(body.exam_ids)) != len(body.exam_ids): raise ApiError(422, "VALIDATION_ERROR", "Exames duplicados no pacote")
+    if len(set(body.exam_ids)) != len(body.exam_ids):
+        raise ApiError(422, "VALIDATION_ERROR", "Exames duplicados no pacote")
     for exam_id in body.exam_ids: _exam(db, tenant, exam_id)
     row = LabPanel(hospital_id=tenant, code=body.code, name=body.name, exam_ids=body.exam_ids)
-    db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.panel.created", "lab_panel", row.id)
-    db.commit(); db.refresh(row); return row
+    db.add(row)
+db.flush()
+_audit(db, tenant, user, request, "lab.panel.created", "lab_panel", row.id)
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/support-labs", status_code=201)
 def create_support_lab(body: SupportCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
     row = LabSupport(hospital_id=tenant, **body.model_dump())
-    db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.support.created", "lab_support", row.id)
-    db.commit(); db.refresh(row); return row
+    db.add(row)
+db.flush()
+_audit(db, tenant, user, request, "lab.support.created", "lab_support", row.id)
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/orders", status_code=201)
 def create_order(body: OrderCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     patient = db.query(Patient).filter_by(id=body.patient_id, hospital_id=tenant, active=True).first()
     professional = db.query(Professional).filter_by(id=body.requester_professional_id, hospital_id=tenant, active=True).first()
-    if patient is None: raise not_found("Paciente")
-    if professional is None: raise not_found("Profissional solicitante")
+    if patient is None:
+        raise not_found("Paciente")
+    if professional is None:
+        raise not_found("Profissional solicitante")
     expanded: list[int] = []
     panel_ids: list[int] = []
     for item_id in body.exam_ids:
@@ -241,11 +267,13 @@ def create_order(body: OrderCreate, request: Request, tenant: int = Depends(curr
         else:
             _exam(db, tenant, item_id)
             expanded.append(item_id)
-    if not expanded or len(set(expanded)) != len(expanded): raise ApiError(422, "VALIDATION_ERROR", "Pedido contém exames duplicados ou inválidos")
+    if not expanded or len(set(expanded)) != len(expanded):
+        raise ApiError(422, "VALIDATION_ERROR", "Pedido contém exames duplicados ou inválidos")
     payer = None
     if body.payer_id:
         payer = db.query(LabPayer).filter_by(id=body.payer_id, hospital_id=tenant, active=True).first()
-        if payer is None: raise not_found("Convênio")
+        if payer is None:
+            raise not_found("Convênio")
     total = Decimal("0")
     if payer:
         today = date.today()
@@ -265,11 +293,16 @@ def create_order(body: OrderCreate, request: Request, tenant: int = Depends(curr
             if exam_id in panel_exam_ids:
                 continue
             price = db.query(LabPrice).filter(LabPrice.hospital_id == tenant, LabPrice.payer_id == payer.id, LabPrice.exam_id == exam_id, LabPrice.active.is_(True), LabPrice.valid_from <= today, (LabPrice.valid_until.is_(None)) | (LabPrice.valid_until >= today)).order_by(LabPrice.valid_from.desc()).first()
-            if price is None: raise ApiError(409, "PRICE_NOT_FOUND", f"Preço vigente não cadastrado para exame {exam_id}")
+            if price is None:
+                raise ApiError(409, "PRICE_NOT_FOUND", f"Preço vigente não cadastrado para exame {exam_id}")
             total += price.price
     row = LabOrder(hospital_id=tenant, patient_id=patient.id, requester_professional_id=professional.id, payer_id=payer.id if payer else None, priority=body.priority, authorization_status="pending" if payer else "not_required", exam_ids=expanded, panel_ids=panel_ids, total_price=total if payer else None, created_by=user.id)
-    db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.order.created", "lab_order", row.id, {"priority": row.priority, "exam_count": len(expanded)})
-    db.commit(); db.refresh(row); return row
+    db.add(row)
+db.flush()
+_audit(db, tenant, user, request, "lab.order.created", "lab_order", row.id, {"priority": row.priority, "exam_count": len(expanded)})
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.patch("/lab/orders/{order_id}/authorization")
@@ -280,7 +313,9 @@ def update_authorization(order_id: int, body: AuthorizationUpdate, request: Requ
     if body.status == "denied":
         row.status = "cancelled"
     _audit(db, tenant, user, request, "lab.order.authorization_updated", "lab_order", row.id, {"authorization_status": body.status, "has_reference": bool(body.reference), "failure_reason": body.failure_reason})
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.get("/lab/orders/queue")
@@ -298,17 +333,23 @@ def schedule_collection(order_id: int, body: CollectionCreate, request: Request,
         hospital_id=tenant, order_id=order.id, status="scheduled"
     ).first()
     if existing:
-        raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Pedido já possui coleta agendada; utilize a remarcação")
+        raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Pedido já possui coleta agendada
+utilize a remarcação")
     row = LabCollectionAppointment(hospital_id=tenant, order_id=order.id, scheduled_at=body.scheduled_at, created_by=user.id)
     order.status = "scheduled"
-    db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.collection.scheduled", "lab_collection_appointment", row.id)
-    db.commit(); db.refresh(row); return row
+    db.add(row)
+db.flush()
+_audit(db, tenant, user, request, "lab.collection.scheduled", "lab_collection_appointment", row.id)
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.patch("/lab/appointments/{appointment_id}")
 def change_collection(appointment_id: int, body: CollectionChange, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = db.query(LabCollectionAppointment).filter_by(id=appointment_id, hospital_id=tenant, status="scheduled").first()
-    if row is None: raise not_found("Agendamento ativo")
+    if row is None:
+        raise not_found("Agendamento ativo")
     conflict = db.query(LabCollectionAppointment).filter(
         LabCollectionAppointment.hospital_id == tenant,
         LabCollectionAppointment.order_id == row.order_id,
@@ -317,36 +358,49 @@ def change_collection(appointment_id: int, body: CollectionChange, request: Requ
     ).first()
     if conflict:
         raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Já existe outro agendamento ativo para este pedido")
-    row.scheduled_at = body.scheduled_at; row.change_reason = body.reason
+    row.scheduled_at = body.scheduled_at
+row.change_reason = body.reason
     _audit(db, tenant, user, request, "lab.collection.rescheduled", "lab_collection_appointment", row.id, {"reason": body.reason})
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.delete("/lab/appointments/{appointment_id}")
 def cancel_collection(appointment_id: int, body: ReasonBody, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = db.query(LabCollectionAppointment).filter_by(id=appointment_id, hospital_id=tenant, status="scheduled").first()
-    if row is None: raise not_found("Agendamento ativo")
-    row.status = "cancelled"; row.change_reason = body.reason
+    if row is None:
+        raise not_found("Agendamento ativo")
+    row.status = "cancelled"
+row.change_reason = body.reason
     _audit(db, tenant, user, request, "lab.collection.cancelled", "lab_collection_appointment", row.id, {"reason": body.reason})
-    db.commit(); return {"status": row.status, "id": row.id}
+    db.commit()
+return {"status": row.status, "id": row.id}
 
 
 @router.post("/lab/orders/{order_id}/specimens", status_code=201)
 def collect_specimen(order_id: int, body: SpecimenCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     order = _order(db, tenant, order_id)
-    if order.status in ("cancelled", "completed"): raise ApiError(409, "INVALID_ORDER_STATE", "Pedido não aceita coleta")
+    if order.status in ("cancelled", "completed"):
+        raise ApiError(409, "INVALID_ORDER_STATE", "Pedido não aceita coleta")
     barcode = body.barcode or ("GC" + secrets.token_hex(10).upper())
-    if db.query(LabSpecimen).filter_by(hospital_id=tenant, barcode=barcode).first(): raise ApiError(409, "DUPLICATE_BARCODE", "Código de barras já utilizado")
+    if db.query(LabSpecimen).filter_by(hospital_id=tenant, barcode=barcode).first():
+        raise ApiError(409, "DUPLICATE_BARCODE", "Código de barras já utilizado")
     row = LabSpecimen(hospital_id=tenant, order_id=order.id, barcode=barcode, specimen_type=body.specimen_type, location=body.location, collected_by=user.id)
-    db.add(row); db.flush(); order.status = "collected"
+    db.add(row)
+db.flush()
+order.status = "collected"
     _event(db, tenant, user, row, "collected", request, destination=body.location, metadata={"barcode": barcode})
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.get("/lab/specimens/scan/{barcode}")
 def scan_specimen(barcode: str, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = db.query(LabSpecimen).filter_by(hospital_id=tenant, barcode=barcode).first()
-    if row is None: raise not_found("Código de barras")
+    if row is None:
+        raise not_found("Código de barras")
     latest = db.query(LabSpecimenEvent).filter_by(hospital_id=tenant, specimen_id=row.id).order_by(LabSpecimenEvent.created_at.desc()).first()
     return {"specimen": row, "current_location": row.location, "current_status": row.status, "last_event": latest}
 
@@ -354,28 +408,38 @@ def scan_specimen(barcode: str, tenant: int = Depends(current_hospital), db: Ses
 @router.post("/lab/specimens/{specimen_id}/receive")
 def receive_specimen(specimen_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = _specimen(db, tenant, specimen_id)
-    if row.status not in ("collected", "in_transit"): raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra não pode ser recebida neste estado")
-    row.status = "received"; row.received_at = datetime.now(UTC)
+    if row.status not in ("collected", "in_transit"):
+        raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra não pode ser recebida neste estado")
+    row.status = "received"
+row.received_at = datetime.now(UTC)
     _event(db, tenant, user, row, "received", request, destination="triagem")
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/specimens/{specimen_id}/transport")
 def transport_specimen(specimen_id: int, body: TransportBody, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = _specimen(db, tenant, specimen_id)
-    if row.status not in ("collected", "received", "processing"): raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra não pode ser transportada neste estado")
+    if row.status not in ("collected", "received", "processing"):
+        raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra não pode ser transportada neste estado")
     row.status = "in_transit"
     _event(db, tenant, user, row, "transported", request, destination=body.destination, metadata={"carrier_reference": body.carrier_reference})
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/specimens/{specimen_id}/recollect")
 def recollect_specimen(specimen_id: int, body: ReasonBody, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ROLES))):
     row = _specimen(db, tenant, specimen_id)
-    if row.status in ("disposed", "rejected"): raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra encerrada")
+    if row.status in ("disposed", "rejected"):
+        raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra encerrada")
     row.status = "recollect_required"
     _event(db, tenant, user, row, "recollection_requested", request, reason=body.reason)
-    db.commit(); db.refresh(row); return row
+    db.commit()
+db.refresh(row)
+return row
 
 
 @router.post("/lab/specimens/{specimen_id}/dispose")
