@@ -350,14 +350,7 @@ def recollect_specimen(specimen_id: int, body: ReasonBody, request: Request, ten
 
 @router.post("/lab/specimens/{specimen_id}/dispose")
 def dispose_specimen(specimen_id: int, body: ReasonBody, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
-    row = _specimen(db, tenant, specimen_id)
-    if row.status == "disposed": raise ApiError(409, "ALREADY_DISPOSED", "Amostra já descartada")
-    # Policy is explicit and configurable per tenant via request metadata; safe default is 24h after receipt.
-    earliest = (row.received_at or row.collected_at) + __import__("datetime").timedelta(hours=24)
-    if datetime.now(UTC) < earliest: raise ApiError(409, "RETENTION_PERIOD_ACTIVE", "Prazo mínimo de retenção ainda não cumprido")
-    row.status = "disposed"; row.disposed_at = datetime.now(UTC)
-    _event(db, tenant, user, row, "disposed", request, reason=body.reason)
-    db.commit(); db.refresh(row); return row
+    raise ApiError(409, "CONTROLLED_DISPOSAL_REQUIRED", "Utilize o fluxo de descarte controlado para validar retenção e autorização")
 
 
 @router.post("/lab/orders/{order_id}/send-to-support")
