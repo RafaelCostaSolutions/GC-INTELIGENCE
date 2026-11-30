@@ -28,7 +28,7 @@ def test_operations_models_are_tenant_scoped():
 
 def test_equipment_maintenance_alerts_and_indicators_flow():
     hospital = _institution("GC Operations")
-    headers = _manager(hospital, "ops@operations.test")
+    headers = _manager(hospital, "ops@example.com")
     equipment = client.post("/api/v1/equipment", headers=headers, json={
         "asset_tag": "PAT-001", "name": "Monitor multiparamétrico",
         "category": "monitor", "criticality": "high",
@@ -61,8 +61,8 @@ def test_equipment_maintenance_alerts_and_indicators_flow():
 
 def test_operations_are_isolated_by_tenant():
     a, b = _institution("Operations A"), _institution("Operations B")
-    ha = _manager(a, "a@operations.test")
-    hb = _manager(b, "b@operations.test")
+    ha = _manager(a, "a@example.com")
+    hb = _manager(b, "b@example.com")
     created = client.post("/api/v1/equipment", headers=ha, json={
         "asset_tag": "A-01", "name": "Autoclave", "category": "esterilização",
     })
