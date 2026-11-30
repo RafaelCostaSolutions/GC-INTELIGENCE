@@ -21,6 +21,7 @@ from app.modules.lab_models import (
     LabExam, LabPayer, LabPrice, LabPanel, LabSupport, LabOrder,
     LabCollectionAppointment, LabSpecimen, LabSpecimenEvent,
 )
+from app.modules.lab_integration_models import LabPanelPrice
 
 router = APIRouter()
 LAB_ROLES = (Role.ADMIN.value, Role.GESTOR.value, Role.MEDICO.value, Role.ENFERMEIRO.value, Role.RECEPCIONISTA.value, Role.TECNICO_LAB.value)
@@ -231,9 +232,11 @@ def create_order(body: OrderCreate, request: Request, tenant: int = Depends(curr
     if patient is None: raise not_found("Paciente")
     if professional is None: raise not_found("Profissional solicitante")
     expanded: list[int] = []
+    panel_ids: list[int] = []
     for item_id in body.exam_ids:
         panel = db.query(LabPanel).filter_by(id=item_id, hospital_id=tenant, active=True).first()
         if panel:
+            panel_ids.append(panel.id)
             expanded.extend(panel.exam_ids or [])
         else:
             _exam(db, tenant, item_id)
@@ -246,11 +249,25 @@ def create_order(body: OrderCreate, request: Request, tenant: int = Depends(curr
     total = Decimal("0")
     if payer:
         today = date.today()
+        panel_exam_ids: set[int] = set()
+        for panel_id in panel_ids:
+            panel_price = db.query(LabPanelPrice).filter(
+                LabPanelPrice.hospital_id == tenant, LabPanelPrice.payer_id == payer.id,
+                LabPanelPrice.panel_id == panel_id, LabPanelPrice.active.is_(True),
+                LabPanelPrice.valid_from <= today,
+                (LabPanelPrice.valid_until.is_(None)) | (LabPanelPrice.valid_until >= today),
+            ).order_by(LabPanelPrice.valid_from.desc()).first()
+            if panel_price:
+                panel = db.query(LabPanel).filter_by(id=panel_id, hospital_id=tenant).first()
+                panel_exam_ids.update(panel.exam_ids or [])
+                total += panel_price.price
         for exam_id in expanded:
+            if exam_id in panel_exam_ids:
+                continue
             price = db.query(LabPrice).filter(LabPrice.hospital_id == tenant, LabPrice.payer_id == payer.id, LabPrice.exam_id == exam_id, LabPrice.active.is_(True), LabPrice.valid_from <= today, (LabPrice.valid_until.is_(None)) | (LabPrice.valid_until >= today)).order_by(LabPrice.valid_from.desc()).first()
             if price is None: raise ApiError(409, "PRICE_NOT_FOUND", f"Preço vigente não cadastrado para exame {exam_id}")
             total += price.price
-    row = LabOrder(hospital_id=tenant, patient_id=patient.id, requester_professional_id=professional.id, payer_id=payer.id if payer else None, priority=body.priority, exam_ids=expanded, total_price=total if payer else None, created_by=user.id)
+    row = LabOrder(hospital_id=tenant, patient_id=patient.id, requester_professional_id=professional.id, payer_id=payer.id if payer else None, priority=body.priority, exam_ids=expanded, panel_ids=panel_ids, total_price=total if payer else None, created_by=user.id)
     db.add(row); db.flush(); _audit(db, tenant, user, request, "lab.order.created", "lab_order", row.id, {"priority": row.priority, "exam_count": len(expanded)})
     db.commit(); db.refresh(row); return row
 
