@@ -279,9 +279,11 @@ def create_specialty(
     if db.query(Specialty).filter_by(hospital_id=tenant, name=name).first():
         raise ApiError(409, "CONFLICT", "Especialidade já cadastrada")
     row = Specialty(hospital_id=tenant, name=name, code=body.code)
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "specialty.created", "specialty", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -300,10 +302,13 @@ def update_specialty(
     user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
 ):
     row = db.query(Specialty).filter_by(id=specialty_id, hospital_id=tenant, active=True).first()
-    if row is None: raise not_found("Especialidade")
-    for key, value in body.model_dump(exclude_unset=True).items(): setattr(row, key, value)
+    if row is None:
+        raise not_found("Especialidade")
+    for key, value in body.model_dump(exclude_unset=True).items():
+        setattr(row, key, value)
     _audit(db, tenant, user, request, "specialty.updated", "specialty", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -313,7 +318,8 @@ def deactivate_specialty(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
 ):
     row = db.query(Specialty).filter_by(id=specialty_id, hospital_id=tenant, active=True).first()
-    if row is None: raise not_found("Especialidade")
+    if row is None:
+        raise not_found("Especialidade")
     row.active = False
     _audit(db, tenant, user, request, "specialty.deactivated", "specialty", row.id)
     db.commit()
@@ -348,7 +354,8 @@ def deactivate_professional_link(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
 ):
     row = db.query(ProfessionalLink).filter_by(id=link_id, hospital_id=tenant, active=True).first()
-    if row is None: raise not_found("Vínculo profissional")
+    if row is None:
+        raise not_found("Vínculo profissional")
     row.active = False
     _audit(db, tenant, user, request, "professional.link.deactivated", "professional_link", row.id)
     db.commit()
@@ -369,9 +376,11 @@ def add_professional_specialty(
         db.query(ProfessionalSpecialty).filter_by(hospital_id=tenant, professional_id=professional_id).update({"is_primary": False})
     row = ProfessionalSpecialty(hospital_id=tenant, professional_id=professional_id,
                                 specialty_id=specialty.id, is_primary=body.is_primary)
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "professional.specialty.added", "professional", professional_id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -385,9 +394,11 @@ def add_professional_link(
     if body.starts_on and body.ends_on and body.ends_on < body.starts_on:
         raise ApiError(422, "VALIDATION_ERROR", "Data final do vínculo anterior à data inicial")
     row = ProfessionalLink(hospital_id=tenant, professional_id=professional_id, **body.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "professional.link.created", "professional_link", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -399,9 +410,11 @@ def create_room(
     if db.query(Room).filter_by(hospital_id=tenant, name=body.name.strip()).first():
         raise ApiError(409, "CONFLICT", "Sala já cadastrada")
     row = Room(hospital_id=tenant, name=body.name.strip(), room_type=body.room_type)
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "room.created", "room", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -418,7 +431,8 @@ def create_appointment(
     body: AppointmentCreate, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
-    _patient(db, tenant, body.patient_id); _professional(db, tenant, body.professional_id)
+    _patient(db, tenant, body.patient_id)
+    _professional(db, tenant, body.professional_id)
     if body.room_id and db.query(Room).filter_by(id=body.room_id, hospital_id=tenant, active=True).first() is None:
         raise not_found("Sala")
     if body.return_for_id and db.query(Appointment).filter_by(
@@ -428,10 +442,12 @@ def create_appointment(
     if _appointment_conflict(db, tenant, body.scheduled_at, body.duration_minutes, body.professional_id, body.room_id):
         raise ApiError(409, "SCHEDULE_CONFLICT", "Conflito de horário com profissional ou sala")
     row = Appointment(hospital_id=tenant, created_by=user.id, **body.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "appointment.created", "appointment", row.id,
            {"status": row.status, "scheduled_at": row.scheduled_at.isoformat()})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -442,7 +458,8 @@ def reschedule_appointment(
     user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Consulta")
+    if row is None:
+        raise not_found("Consulta")
     if row.status != "scheduled":
         raise ApiError(409, "INVALID_STATUS_TRANSITION", "Somente consultas agendadas podem ser alteradas")
     changes = body.model_dump(exclude_unset=True)
@@ -455,10 +472,12 @@ def reschedule_appointment(
         raise not_found("Sala")
     if _appointment_conflict(db, tenant, scheduled_at, duration, professional_id, room_id, row.id):
         raise ApiError(409, "SCHEDULE_CONFLICT", "Conflito de horário com profissional ou sala")
-    for key, value in changes.items(): setattr(row, key, value)
+    for key, value in changes.items():
+        setattr(row, key, value)
     _audit(db, tenant, user, request, "appointment.rescheduled", "appointment", row.id,
            {"changed_fields": sorted(changes)})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -468,12 +487,14 @@ def cancel_appointment(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Consulta")
+    if row is None:
+        raise not_found("Consulta")
     if row.status not in ("scheduled", "checked_in"):
         raise ApiError(409, "INVALID_STATUS_TRANSITION", "Atendimento iniciado ou encerrado não pode ser cancelado por este fluxo")
     row.status = "cancelled"
     _audit(db, tenant, user, request, "appointment.cancelled", "appointment", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -486,11 +507,16 @@ def list_appointments(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
     query = db.query(Appointment).filter_by(hospital_id=tenant)
-    if date_from: query = query.filter(Appointment.scheduled_at >= date_from)
-    if date_to: query = query.filter(Appointment.scheduled_at <= date_to)
-    if professional_id: query = query.filter_by(professional_id=professional_id)
-    if room_id: query = query.filter_by(room_id=room_id)
-    if status: query = query.filter_by(status=status)
+    if date_from:
+        query = query.filter(Appointment.scheduled_at >= date_from)
+    if date_to:
+        query = query.filter(Appointment.scheduled_at <= date_to)
+    if professional_id:
+        query = query.filter_by(professional_id=professional_id)
+    if room_id:
+        query = query.filter_by(room_id=room_id)
+    if status:
+        query = query.filter_by(status=status)
     return {"items": query.order_by(Appointment.scheduled_at).offset(offset).limit(limit).all(),
             "limit": limit, "offset": offset}
 
@@ -501,12 +527,15 @@ def appointment_checkin(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Consulta")
+    if row is None:
+        raise not_found("Consulta")
     if row.status != "scheduled":
         raise ApiError(409, "INVALID_STATUS_TRANSITION", "Check-in permitido somente para consultas agendadas")
-    row.status = "checked_in"; row.checked_in_at = datetime.now(UTC)
+    row.status = "checked_in"
+    row.checked_in_at = datetime.now(UTC)
     _audit(db, tenant, user, request, "appointment.checked_in", "appointment", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -516,17 +545,20 @@ def appointment_start(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Consulta")
+    if row is None:
+        raise not_found("Consulta")
     if row.status != "checked_in":
         raise ApiError(409, "INVALID_STATUS_TRANSITION", "A consulta precisa estar em check-in")
-    row.status = "in_progress"; row.started_at = datetime.now(UTC)
+    row.status = "in_progress"
+    row.started_at = datetime.now(UTC)
     encounter = db.query(Encounter).filter_by(hospital_id=tenant, appointment_id=row.id).first()
     if encounter is None:
         encounter = Encounter(hospital_id=tenant, patient_id=row.patient_id,
                               professional_id=row.professional_id, appointment_id=row.id)
         db.add(encounter)
     _audit(db, tenant, user, request, "appointment.started", "appointment", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return {"appointment": row, "encounter": encounter}
 
 
@@ -536,15 +568,19 @@ def appointment_complete(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Consulta")
+    if row is None:
+        raise not_found("Consulta")
     if row.status != "in_progress":
         raise ApiError(409, "INVALID_STATUS_TRANSITION", "Somente atendimentos em andamento podem ser concluídos")
-    row.status = "completed"; row.completed_at = datetime.now(UTC)
+    row.status = "completed"
+    row.completed_at = datetime.now(UTC)
     encounter = db.query(Encounter).filter_by(hospital_id=tenant, appointment_id=row.id).first()
     if encounter:
-        encounter.status = "closed"; encounter.closed_at = datetime.now(UTC)
+        encounter.status = "closed"
+        encounter.closed_at = datetime.now(UTC)
     _audit(db, tenant, user, request, "appointment.completed", "appointment", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -553,21 +589,26 @@ def create_encounter(
     body: EncounterCreate, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
-    _patient(db, tenant, body.patient_id); _professional(db, tenant, body.professional_id)
+    _patient(db, tenant, body.patient_id)
+    _professional(db, tenant, body.professional_id)
     if body.appointment_id:
         appointment = db.query(Appointment).filter_by(
             id=body.appointment_id, hospital_id=tenant, patient_id=body.patient_id,
             professional_id=body.professional_id,
         ).first()
-        if appointment is None: raise not_found("Consulta")
+        if appointment is None:
+            raise not_found("Consulta")
         if appointment.status not in ("checked_in", "in_progress"):
             raise ApiError(409, "INVALID_STATUS_TRANSITION", "Consulta ainda não está em atendimento")
         existing = db.query(Encounter).filter_by(hospital_id=tenant, appointment_id=body.appointment_id).first()
-        if existing: return existing
+        if existing:
+            return existing
     row = Encounter(hospital_id=tenant, **body.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "encounter.created", "encounter", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -592,14 +633,17 @@ def add_clinical_note(
     user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
 ):
     encounter = db.query(Encounter).filter_by(id=encounter_id, hospital_id=tenant).first()
-    if encounter is None: raise not_found("Atendimento")
+    if encounter is None:
+        raise not_found("Atendimento")
     if encounter.status != "open":
         raise ApiError(409, "ENCOUNTER_CLOSED", "Não é possível incluir evolução em atendimento encerrado")
     row = ClinicalNote(hospital_id=tenant, encounter_id=encounter.id, author_id=user.id, **body.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, f"clinical_note.{body.note_type}.created", "clinical_note", row.id,
            {"note_type": row.note_type})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -616,7 +660,9 @@ def add_patient_allergy(
         PatientAllergy.substance.ilike(substance),
     ).first()
     if existing:
-        existing.active = True; existing.reaction = body.reaction; existing.severity = body.severity
+        existing.active = True
+        existing.reaction = body.reaction
+        existing.severity = body.severity
         row = existing
     else:
         row = PatientAllergy(hospital_id=tenant, patient_id=patient_id,
@@ -625,7 +671,8 @@ def add_patient_allergy(
     db.flush()
     _audit(db, tenant, user, request, "patient.allergy.recorded", "patient_allergy", row.id,
            {"severity": row.severity})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -644,14 +691,17 @@ def create_interaction_rule(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.GESTOR.value)),
 ):
     a, b = sorted((body.ingredient_a.strip().casefold(), body.ingredient_b.strip().casefold()))
-    if a == b: raise ApiError(422, "VALIDATION_ERROR", "Os princípios ativos devem ser diferentes")
+    if a == b:
+        raise ApiError(422, "VALIDATION_ERROR", "Os princípios ativos devem ser diferentes")
     row = MedicationInteractionRule(
         hospital_id=tenant, ingredient_a=a, ingredient_b=b,
         reviewed_by=user.id, **body.model_dump(exclude={"ingredient_a", "ingredient_b"}),
     )
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "medication.interaction_rule.created", "medication_interaction_rule", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -660,7 +710,8 @@ def create_prescription(
     body: PrescriptionCreate, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
-    _patient(db, tenant, body.patient_id); _professional(db, tenant, body.professional_id)
+    _patient(db, tenant, body.patient_id)
+    _professional(db, tenant, body.professional_id)
     if body.encounter_id and db.query(Encounter).filter_by(
         id=body.encounter_id, hospital_id=tenant, patient_id=body.patient_id, status="open"
     ).first() is None:
@@ -672,15 +723,18 @@ def create_prescription(
         items=items, instructions=body.instructions,
         created_by=user.id, status="draft",
     )
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     if body.prescription_type != "standard":
         row.control_number = f"GC-{date.today().year}-{tenant:04d}-{row.id:08d}"
     alerts = _medication_alerts(db, tenant, body.patient_id, row.id, items)
     _audit(db, tenant, user, request, "prescription.created", "prescription", row.id,
            {"item_count": len(items), "prescription_type": row.prescription_type})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return {"prescription": row, "safety_alerts": alerts,
-            "safety_notice": "Verificação baseada apenas nas alergias cadastradas e nas regras locais habilitadas; não substitui revisão farmacêutica/clínica."}
+            "safety_notice": "Verificação baseada apenas nas alergias cadastradas e nas regras locais habilitadas
+            não substitui revisão farmacêutica/clínica."}
 
 
 @router.patch("/prescriptions/{prescription_id}")
@@ -690,18 +744,21 @@ def update_prescription(
     user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Prescrição")
+    if row is None:
+        raise not_found("Prescrição")
     if row.status != "draft":
         raise ApiError(409, "PRESCRIPTION_LOCKED", "Prescrição assinada ou cancelada não pode ser editada")
     changes = body.model_dump(exclude_unset=True)
     if "items" in changes:
         changes["items"] = [item.model_dump() if hasattr(item, "model_dump") else item for item in body.items or []]
-    for key, value in changes.items(): setattr(row, key, value)
+    for key, value in changes.items():
+        setattr(row, key, value)
     db.query(MedicationSafetyAlert).filter_by(hospital_id=tenant, prescription_id=row.id).delete()
     alerts = _medication_alerts(db, tenant, row.patient_id, row.id, row.items)
     _audit(db, tenant, user, request, "prescription.updated", "prescription", row.id,
            {"changed_fields": sorted(changes)})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return {"prescription": row, "safety_alerts": alerts}
 
 
@@ -711,7 +768,8 @@ def get_prescription(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Prescrição")
+    if row is None:
+        raise not_found("Prescrição")
     alerts = db.query(MedicationSafetyAlert).filter_by(hospital_id=tenant, prescription_id=row.id).all()
     return {"prescription": row, "safety_alerts": alerts}
 
@@ -725,10 +783,12 @@ def acknowledge_medication_alert(
     alert = db.query(MedicationSafetyAlert).filter_by(
         id=alert_id, prescription_id=prescription_id, hospital_id=tenant
     ).first()
-    if alert is None: raise not_found("Alerta medicamentoso")
+    if alert is None:
+        raise not_found("Alerta medicamentoso")
     alert.acknowledged = True
     _audit(db, tenant, user, request, "medication.alert.acknowledged", "medication_safety_alert", alert.id)
-    db.commit(); db.refresh(alert)
+    db.commit()
+    db.refresh(alert)
     return alert
 
 
@@ -738,7 +798,8 @@ def sign_prescription(
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Prescrição")
+    if row is None:
+        raise not_found("Prescrição")
     if row.status != "draft":
         raise ApiError(409, "PRESCRIPTION_LOCKED", "Somente prescrições em rascunho podem ser assinadas")
     pending_critical = db.query(MedicationSafetyAlert).filter_by(
@@ -756,10 +817,13 @@ def sign_prescription(
     row.signature_hash = hmac.new(
         settings.signing_key.get_secret_value().encode(), canonical, hashlib.sha256
     ).hexdigest()
-    row.signed_by = user.id; row.signed_at = datetime.now(UTC); row.status = "signed"
+    row.signed_by = user.id
+    row.signed_at = datetime.now(UTC)
+    row.status = "signed"
     _audit(db, tenant, user, request, "prescription.signed", "prescription", row.id,
            {"signature_algorithm": "HMAC-SHA256", "signed_by": user.id})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -771,7 +835,8 @@ def verify_prescription_signature(
     row = db.query(Prescription).filter_by(
         id=prescription_id, hospital_id=tenant, status="signed"
     ).first()
-    if row is None: raise not_found("Prescrição assinada")
+    if row is None:
+        raise not_found("Prescrição assinada")
     if settings.signing_key is None or not row.signature_hash or not row.signed_by:
         return {"valid": False, "reason": "signature_unavailable"}
     canonical = json.dumps({
@@ -793,12 +858,14 @@ def cancel_prescription(
     user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Prescrição")
+    if row is None:
+        raise not_found("Prescrição")
     if row.status != "draft":
         raise ApiError(409, "PRESCRIPTION_LOCKED", "Prescrição assinada deve seguir fluxo formal de revogação")
     row.status = "cancelled"
     _audit(db, tenant, user, request, "prescription.cancelled", "prescription", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -812,9 +879,11 @@ def create_prescription_template(
         items=[item.model_dump() for item in body.items],
         instructions=body.instructions, favorite=body.favorite,
     )
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "prescription_template.created", "prescription_template", row.id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -833,7 +902,8 @@ def create_exam_order(
     body: ExamOrderCreate, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
-    _patient(db, tenant, body.patient_id); _professional(db, tenant, body.requesting_professional_id)
+    _patient(db, tenant, body.patient_id)
+    _professional(db, tenant, body.requesting_professional_id)
     if body.destination_hospital_id:
         destination = db.query(Hospital).filter_by(id=body.destination_hospital_id).first()
         if destination is None or destination.institution_type not in ("diagnostic_lab", "hospital"):
@@ -841,10 +911,12 @@ def create_exam_order(
         if destination.id == tenant:
             raise ApiError(422, "INVALID_DESTINATION", "O destino deve ser outra instituição")
     row = ExamOrder(hospital_id=tenant, created_by=user.id, **body.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     _audit(db, tenant, user, request, "exam_order.created", "exam_order", row.id,
            {"item_count": len(body.items), "destination_hospital_id": row.destination_hospital_id})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -857,7 +929,8 @@ def list_exam_orders(
     query = db.query(ExamOrder).filter(
         or_(ExamOrder.hospital_id == tenant, ExamOrder.destination_hospital_id == tenant)
     )
-    if status: query = query.filter(ExamOrder.status == status)
+    if status:
+        query = query.filter(ExamOrder.status == status)
     return {"items": query.order_by(ExamOrder.created_at.desc()).offset(offset).limit(limit).all(),
             "limit": limit, "offset": offset}
 
@@ -872,7 +945,8 @@ def update_exam_order_status(
         ExamOrder.id == order_id,
         or_(ExamOrder.hospital_id == tenant, ExamOrder.destination_hospital_id == tenant),
     ).first()
-    if row is None: raise not_found("Solicitação de exame")
+    if row is None:
+        raise not_found("Solicitação de exame")
     if row.status in ("completed", "cancelled"):
         raise ApiError(409, "INVALID_STATUS_TRANSITION", "Solicitação já encerrada")
     if row.destination_hospital_id and tenant not in (row.hospital_id, row.destination_hospital_id):
@@ -880,7 +954,8 @@ def update_exam_order_status(
     row.status = status
     _audit(db, tenant, user, request, "exam_order.status_updated", "exam_order", row.id,
            {"status": status})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -899,10 +974,13 @@ def set_whatsapp_consent(
                                    channel="whatsapp", recorded_by=user.id, granted=body.granted)
         db.add(row)
     else:
-        row.granted = body.granted; row.recorded_by = user.id; row.recorded_at = datetime.now(UTC)
+        row.granted = body.granted
+        row.recorded_by = user.id
+        row.recorded_at = datetime.now(UTC)
     _audit(db, tenant, user, request, "patient.communication_consent.updated",
            "communication_consent", row.id or "new", {"channel": "whatsapp", "granted": body.granted})
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return row
 
 
@@ -946,7 +1024,8 @@ def _deliver_notification(
         row = session.query(PrescriptionDelivery).filter_by(
             id=delivery_id, hospital_id=tenant
         ).first()
-        if row is None: return
+        if row is None:
+            return
         provider_id, error = _send_whatsapp(phone, message)
         row.provider_message_id = provider_id
         row.error_code = error
@@ -976,7 +1055,8 @@ def _queue_whatsapp(
         patient_id=patient.id, destination_masked=_mask_phone(patient.phone),
         requested_by=user.id, status="queued",
     )
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     message = f"GC Intelligence: você possui uma {label} disponível. Acesse o portal seguro da instituição: {settings.frontend_base_url}"
     background.add_task(_deliver_notification, row.id, tenant, patient.phone, message)
     _audit(db, tenant, user, request, "whatsapp.notification.queued", "prescription_delivery", row.id,
@@ -993,10 +1073,12 @@ def send_prescription_whatsapp(
     row = db.query(Prescription).filter_by(
         id=prescription_id, hospital_id=tenant, status="signed"
     ).first()
-    if row is None: raise not_found("Prescrição assinada")
+    if row is None:
+        raise not_found("Prescrição assinada")
     patient = _patient(db, tenant, row.patient_id)
     delivery = _queue_whatsapp(db, tenant, patient, user, request, background, prescription_id=row.id)
-    db.commit(); db.refresh(delivery)
+    db.commit()
+    db.refresh(delivery)
     return delivery
 
 
@@ -1007,10 +1089,12 @@ def send_exam_order_whatsapp(
     user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
 ):
     row = db.query(ExamOrder).filter_by(id=order_id, hospital_id=tenant).first()
-    if row is None: raise not_found("Solicitação de exame")
+    if row is None:
+        raise not_found("Solicitação de exame")
     patient = _patient(db, tenant, row.patient_id)
     delivery = _queue_whatsapp(db, tenant, patient, user, request, background, exam_order_id=row.id)
-    db.commit(); db.refresh(delivery)
+    db.commit()
+    db.refresh(delivery)
     return delivery
 
 
