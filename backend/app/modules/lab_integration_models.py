@@ -1,6 +1,6 @@
 # mypy: disable-error-code="no-untyped-def"
 """Persistent adapters and integration workflow records for the laboratory domain."""
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String, UniqueConstraint, Index, func, true
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, UniqueConstraint, Index, func, true
 from app.db.base import Base
 
 
@@ -125,3 +125,20 @@ def _snapshot_exam_definition(mapper, connection, target):
             changed_by=actor_id,
         )
     )
+
+
+class LabPanelPrice(Base):
+    __tablename__ = "lab_panel_prices"
+    __table_args__ = (
+        Index("ix_lab_panel_price_lookup", "hospital_id", "payer_id", "panel_id", "valid_from", "valid_until"),
+    )
+    id = Column(Integer, primary_key=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    payer_id = Column(Integer, ForeignKey("lab_payers.id"), nullable=False)
+    panel_id = Column(Integer, ForeignKey("lab_panels.id"), nullable=False)
+    price = Column(Numeric(12, 2), nullable=False)
+    valid_from = Column(Date, nullable=False)
+    valid_until = Column(Date)
+    active = Column(Boolean, nullable=False, server_default=true())
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
