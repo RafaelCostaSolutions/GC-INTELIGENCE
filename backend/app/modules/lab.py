@@ -171,11 +171,11 @@ def create_exam(body: ExamCreate, request: Request, tenant: int = Depends(curren
         raise ApiError(409, "CONFLICT", "Código de exame já cadastrado")
     row = LabExam(hospital_id=tenant, created_by=user.id, **body.model_dump())
     db.add(row)
-db.flush()
+    db.flush()
     _audit(db, tenant, user, request, "lab.exam.created", "lab_exam", row.id, {"code": row.code, "version": row.version})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.patch("/lab/exams/{exam_id}")
@@ -189,19 +189,19 @@ def update_exam(exam_id: int, body: ExamUpdate, request: Request, tenant: int = 
     row.updated_at = datetime.now(UTC)
     _audit(db, tenant, user, request, "lab.exam.updated", "lab_exam", row.id, {"changed_fields": sorted(changes), "version": row.version})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/payers", status_code=201)
 def create_payer(body: PayerCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
     row = LabPayer(hospital_id=tenant, name=body.name.strip())
     db.add(row)
-db.flush()
-_audit(db, tenant, user, request, "lab.payer.created", "lab_payer", row.id)
+    db.flush()
+    _audit(db, tenant, user, request, "lab.payer.created", "lab_payer", row.id)
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/prices", status_code=201)
@@ -217,36 +217,37 @@ def create_price(body: PriceCreate, request: Request, tenant: int = Depends(curr
         raise ApiError(409, "CONFLICT", "Já existe preço com vigência sobreposta")
     row = LabPrice(hospital_id=tenant, created_by=user.id, **body.model_dump())
     db.add(row)
-db.flush()
-_audit(db, tenant, user, request, "lab.price.created", "lab_price", row.id)
+    db.flush()
+    _audit(db, tenant, user, request, "lab.price.created", "lab_price", row.id)
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/panels", status_code=201)
 def create_panel(body: PanelCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
     if len(set(body.exam_ids)) != len(body.exam_ids):
         raise ApiError(422, "VALIDATION_ERROR", "Exames duplicados no pacote")
-    for exam_id in body.exam_ids: _exam(db, tenant, exam_id)
+    for exam_id in body.exam_ids:
+        _exam(db, tenant, exam_id)
     row = LabPanel(hospital_id=tenant, code=body.code, name=body.name, exam_ids=body.exam_ids)
     db.add(row)
-db.flush()
-_audit(db, tenant, user, request, "lab.panel.created", "lab_panel", row.id)
+    db.flush()
+    _audit(db, tenant, user, request, "lab.panel.created", "lab_panel", row.id)
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/support-labs", status_code=201)
 def create_support_lab(body: SupportCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
     row = LabSupport(hospital_id=tenant, **body.model_dump())
     db.add(row)
-db.flush()
-_audit(db, tenant, user, request, "lab.support.created", "lab_support", row.id)
+    db.flush()
+    _audit(db, tenant, user, request, "lab.support.created", "lab_support", row.id)
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/orders", status_code=201)
@@ -298,11 +299,11 @@ def create_order(body: OrderCreate, request: Request, tenant: int = Depends(curr
             total += price.price
     row = LabOrder(hospital_id=tenant, patient_id=patient.id, requester_professional_id=professional.id, payer_id=payer.id if payer else None, priority=body.priority, authorization_status="pending" if payer else "not_required", exam_ids=expanded, panel_ids=panel_ids, total_price=total if payer else None, created_by=user.id)
     db.add(row)
-db.flush()
-_audit(db, tenant, user, request, "lab.order.created", "lab_order", row.id, {"priority": row.priority, "exam_count": len(expanded)})
+    db.flush()
+    _audit(db, tenant, user, request, "lab.order.created", "lab_order", row.id, {"priority": row.priority, "exam_count": len(expanded)})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.patch("/lab/orders/{order_id}/authorization")
@@ -314,8 +315,8 @@ def update_authorization(order_id: int, body: AuthorizationUpdate, request: Requ
         row.status = "cancelled"
     _audit(db, tenant, user, request, "lab.order.authorization_updated", "lab_order", row.id, {"authorization_status": body.status, "has_reference": bool(body.reference), "failure_reason": body.failure_reason})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.get("/lab/orders/queue")
@@ -334,15 +335,15 @@ def schedule_collection(order_id: int, body: CollectionCreate, request: Request,
     ).first()
     if existing:
         raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Pedido já possui coleta agendada
-utilize a remarcação")
+        utilize a remarcação")
     row = LabCollectionAppointment(hospital_id=tenant, order_id=order.id, scheduled_at=body.scheduled_at, created_by=user.id)
     order.status = "scheduled"
     db.add(row)
-db.flush()
-_audit(db, tenant, user, request, "lab.collection.scheduled", "lab_collection_appointment", row.id)
+    db.flush()
+    _audit(db, tenant, user, request, "lab.collection.scheduled", "lab_collection_appointment", row.id)
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.patch("/lab/appointments/{appointment_id}")
@@ -359,11 +360,11 @@ def change_collection(appointment_id: int, body: CollectionChange, request: Requ
     if conflict:
         raise ApiError(409, "COLLECTION_ALREADY_SCHEDULED", "Já existe outro agendamento ativo para este pedido")
     row.scheduled_at = body.scheduled_at
-row.change_reason = body.reason
+    row.change_reason = body.reason
     _audit(db, tenant, user, request, "lab.collection.rescheduled", "lab_collection_appointment", row.id, {"reason": body.reason})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.delete("/lab/appointments/{appointment_id}")
@@ -372,10 +373,10 @@ def cancel_collection(appointment_id: int, body: ReasonBody, request: Request, t
     if row is None:
         raise not_found("Agendamento ativo")
     row.status = "cancelled"
-row.change_reason = body.reason
+    row.change_reason = body.reason
     _audit(db, tenant, user, request, "lab.collection.cancelled", "lab_collection_appointment", row.id, {"reason": body.reason})
     db.commit()
-return {"status": row.status, "id": row.id}
+    return {"status": row.status, "id": row.id}
 
 
 @router.post("/lab/orders/{order_id}/specimens", status_code=201)
@@ -388,12 +389,12 @@ def collect_specimen(order_id: int, body: SpecimenCreate, request: Request, tena
         raise ApiError(409, "DUPLICATE_BARCODE", "Código de barras já utilizado")
     row = LabSpecimen(hospital_id=tenant, order_id=order.id, barcode=barcode, specimen_type=body.specimen_type, location=body.location, collected_by=user.id)
     db.add(row)
-db.flush()
-order.status = "collected"
+    db.flush()
+    order.status = "collected"
     _event(db, tenant, user, row, "collected", request, destination=body.location, metadata={"barcode": barcode})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.get("/lab/specimens/scan/{barcode}")
@@ -411,11 +412,11 @@ def receive_specimen(specimen_id: int, request: Request, tenant: int = Depends(c
     if row.status not in ("collected", "in_transit"):
         raise ApiError(409, "INVALID_SPECIMEN_STATE", "Amostra não pode ser recebida neste estado")
     row.status = "received"
-row.received_at = datetime.now(UTC)
+    row.received_at = datetime.now(UTC)
     _event(db, tenant, user, row, "received", request, destination="triagem")
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/specimens/{specimen_id}/transport")
@@ -426,8 +427,8 @@ def transport_specimen(specimen_id: int, body: TransportBody, request: Request, 
     row.status = "in_transit"
     _event(db, tenant, user, row, "transported", request, destination=body.destination, metadata={"carrier_reference": body.carrier_reference})
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/specimens/{specimen_id}/recollect")
@@ -438,8 +439,8 @@ def recollect_specimen(specimen_id: int, body: ReasonBody, request: Request, ten
     row.status = "recollect_required"
     _event(db, tenant, user, row, "recollection_requested", request, reason=body.reason)
     db.commit()
-db.refresh(row)
-return row
+    db.refresh(row)
+    return row
 
 
 @router.post("/lab/specimens/{specimen_id}/dispose")
