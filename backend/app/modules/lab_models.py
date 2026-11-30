@@ -92,6 +92,7 @@ class LabOrder(Base):
     priority = Column(String(12), nullable=False, server_default="normal")
     status = Column(String(20), nullable=False, server_default="requested")
     exam_ids = Column(JSON, nullable=False)
+    panel_ids = Column(JSON, nullable=False, server_default="[]")
     total_price = Column(Numeric(12, 2))
     requested_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
