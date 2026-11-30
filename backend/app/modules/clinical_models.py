@@ -1,7 +1,7 @@
 """Tenant-scoped clinical workflow models for appointments, records and prescriptions."""
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
-    JSON, String, Text, UniqueConstraint, func, true,
+    JSON, String, Text, UniqueConstraint, false, func, true,
 )
 from app.db.base import Base
 
@@ -170,7 +170,7 @@ class MedicationSafetyAlert(Base):
     alert_type = Column(String(20), nullable=False)
     severity = Column(String(16), nullable=False)
     message = Column(String(500), nullable=False)
-    acknowledged = Column(Boolean, nullable=False, server_default="false")
+    acknowledged = Column(Boolean, nullable=False, server_default=false())
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
