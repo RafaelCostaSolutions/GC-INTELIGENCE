@@ -1,5 +1,5 @@
 # mypy: disable-error-code="arg-type, assignment"
-"""Business rules for consent terms and signed consents (GC-144)."""
+"""Business rules for consent terms, signed consents and encounter incidents (GC-144)."""
 from datetime import UTC, datetime
 
 from fastapi import Request
@@ -9,9 +9,12 @@ from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import Patient, User
 from app.modules.audit import record_audit
 from app.modules.clinical_models import Encounter
-from app.modules.consents.models import ConsentSignatory, ConsentTerm, PatientConsent
+from app.modules.consents.models import (
+    ConsentSignatory, ConsentTerm, EncounterIncident, PatientConsent,
+)
 from app.modules.consents.schemas import (
-    ConsentTermCreate, PatientConsentCreate, PatientConsentOut, SignatoryOut,
+    ConsentTermCreate, IncidentCreate, IncidentUpdate, PatientConsentCreate,
+    PatientConsentOut, SignatoryOut,
 )
 
 
@@ -133,3 +136,56 @@ def revoke_consent(
     db.commit()
     db.refresh(consent)
     return consent_out(db, consent)
+
+
+def report_incident(
+    db: Session, tenant: int, user: User, encounter_id: int,
+    body: IncidentCreate, request: Request,
+) -> EncounterIncident:
+    encounter = get_encounter(db, tenant, encounter_id)
+    incident = EncounterIncident(hospital_id=tenant, encounter_id=encounter.id,
+                                 patient_id=encounter.patient_id, reported_by=user.id,
+                                 **body.model_dump())
+    db.add(incident)
+    db.flush()
+    # Only the severity goes to the audit trail, never the clinical description.
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="encounter_incident.reported",
+                 resource_type="encounter_incident", resource_id=incident.id,
+                 after_data={"encounter_id": encounter.id, "severity": incident.severity},
+                 request=request)
+    db.commit()
+    db.refresh(incident)
+    return incident
+
+
+def get_incident(db: Session, tenant: int, incident_id: int) -> EncounterIncident:
+    row = db.query(EncounterIncident).filter_by(id=incident_id, hospital_id=tenant, active=True).first()
+    if row is None:
+        raise not_found("Intercorrência")
+    return row
+
+
+def update_incident(
+    db: Session, tenant: int, user: User, incident_id: int,
+    body: IncidentUpdate, request: Request,
+) -> EncounterIncident:
+    incident = get_incident(db, tenant, incident_id)
+    changes = body.model_dump(exclude_unset=True, exclude_none=True)
+    if not changes:
+        raise ApiError(422, "VALIDATION_ERROR", "Nenhum campo para alterar")
+    for key, value in changes.items():
+        setattr(incident, key, value)
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="encounter_incident.updated",
+                 resource_type="encounter_incident", resource_id=incident.id,
+                 after_data={"changed_fields": sorted(changes)}, request=request)
+    db.commit()
+    db.refresh(incident)
+    return incident
+
+
+def deactivate_incident(db: Session, tenant: int, user: User, incident_id: int, request: Request) -> None:
+    incident = get_incident(db, tenant, incident_id)
+    incident.active = False
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="encounter_incident.deactivated",
+                 resource_type="encounter_incident", resource_id=incident.id, request=request)
+    db.commit()
