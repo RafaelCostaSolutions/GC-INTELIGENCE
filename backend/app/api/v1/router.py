@@ -7,6 +7,7 @@ from app.modules.consents.router import router as consents_router
 from app.modules.clinic_lab_extensions import router as clinic_lab_extensions_router
 from app.modules.lab import router as lab_router
 from app.modules.lab_integrations import router as lab_integrations_router
+from app.modules.intelligence_reporting import router as intelligence_reporting_router
 from app.modules.operations import router as operations_router
 from app.modules.router import router as modules_router
 
@@ -20,3 +21,4 @@ api_router.include_router(consents_router)
 api_router.include_router(clinic_lab_extensions_router)
 api_router.include_router(lab_router)
 api_router.include_router(lab_integrations_router)
+api_router.include_router(intelligence_reporting_router)
