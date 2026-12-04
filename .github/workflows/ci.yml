@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   build:
     name: Build & Typecheck
@@ -19,15 +23,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Detect front-end changes
+        id: changes
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            frontend:
+              - 'src/**/*.ts'
+              - 'src/**/*.tsx'
+              - 'src/**/*.css'
+              - 'src/assets/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'index.html'
+              - 'vite.config.ts'
+              - 'tsconfig*.json'
+              - 'tailwind.config.js'
+              - 'postcss.config.js'
+              - 'Gottcured+Home+Limpa.tar.gz'
+
       - name: Setup Node.js
+        if: steps.changes.outputs.frontend == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Install dependencies
+        if: steps.changes.outputs.frontend == 'true'
         run: npm install
 
       - name: Extract source from tarball (temporary)
+        if: steps.changes.outputs.frontend == 'true'
         run: |
           if [ ! -f src/App.tsx ]; then
             echo "App.tsx missing — extracting from Gottcured+Home+Limpa.tar.gz"
@@ -35,21 +61,104 @@ jobs:
             mkdir -p src/assets
             mv -f App.tsx src/ 2>/dev/null || true
             mv -f assets/* src/assets/ 2>/dev/null || true
-            # Fix logo import path if still pointing to container path
             if grep -q 'container:///' src/App.tsx 2>/dev/null; then
               sed -i 's|container:///mnt/data/src/assets/|./assets/|g' src/App.tsx
             fi
           fi
 
       - name: Typecheck
+        if: steps.changes.outputs.frontend == 'true'
         run: npx tsc --noEmit
 
       - name: Build
+        if: steps.changes.outputs.frontend == 'true'
         run: npm run build
 
       - name: Upload build artifact
+        if: steps.changes.outputs.frontend == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist
           retention-days: 7
+
+  backend:
+    name: Testes do back-end
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gc_intelligence
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gc_intelligence"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gc_intelligence
+      SECRET_KEY: chave-somente-para-testes-no-ci-com-mais-de-trinta-dois-caracteres
+      GC_RLS_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/gc_intelligence
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Instalar dependências
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Provisionar role de runtime para os testes de RLS
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import psycopg
+
+          bootstrap_sql = Path("docker/postgres/init/01-roles.sql").read_text(encoding="utf-8")
+          with psycopg.connect(
+              "postgresql://postgres:postgres@localhost:5432/gc_intelligence",
+              autocommit=True,
+          ) as connection:
+              # Execute the repository's exact bootstrap script using PostgreSQL's
+              # simple-query protocol so its DO block and grants run as authored.
+              connection.execute(bootstrap_sql, prepare=False)
+          PY
+
+      - name: Validar migrations no PostgreSQL
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Lint do back-end
+        working-directory: backend
+        run: ruff check app tests migrations
+
+      - name: Verificação estática de tipos
+        working-directory: backend
+        run: mypy app
+
+      - name: Rodar testes
+        working-directory: backend
+        run: python -m pytest -v

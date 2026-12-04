@@ -7,7 +7,7 @@ Dashboard inteligente de gestão clínica e laboratorial com:
 - Visão por setores (Clínica e Laboratório)
 - Simulações e insights operacionais
 
-## Stack
+## Stack do frontend
 
 - React 18 + TypeScript
 - Vite
@@ -15,6 +15,10 @@ Dashboard inteligente de gestão clínica e laboratorial com:
 - Lucide React (ícones)
 - Recharts (gráficos)
 - Vercel (deploy)
+
+## Backend
+
+A API do GC Intelligence está em `backend/` e segue arquitetura de monólito modular com FastAPI, Python 3.12, PostgreSQL 16, SQLAlchemy 2, Alembic e Redis. Consulte [`backend/README.md`](backend/README.md) para instalação e execução e [`docs/backend-architecture.md`](docs/backend-architecture.md) para as decisões arquiteturais oficiais. O diretório `src/` permanece exclusivo do frontend React/TypeScript.
 
 ## Setup rápido (importante)
 
@@ -58,7 +62,7 @@ Abra [http://localhost:5173](http://localhost:5173).
 
 ### GitHub Actions (Build)
 
-- `.github/workflows/ci.yml` → typecheck + build em todo push/PR para `main`
+- `.github/workflows/ci.yml` → valida frontend quando há mudanças nele; no backend executa Ruff, mypy e pytest com PostgreSQL 16 em PRs para `main`
 - Acompanhe: https://github.com/RafaelCostaSolutions/GC-INTELIGENCE/actions
 
 ### Vercel (Deploy)
