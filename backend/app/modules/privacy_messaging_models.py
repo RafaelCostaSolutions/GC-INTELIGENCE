@@ -26,7 +26,7 @@ class ProcessingActivity(Base):
 class ProcessingConsent(Base):
     __tablename__ = "data_processing_consents"
     __table_args__ = (
-        CheckConstraint("status IN ('granted', 'revoked')", name="ck_processing_consent_status"),
+        CheckConstraint("status IN ('granted', 'revoked', 'denied')", name="ck_processing_consent_status"),
         Index("ix_processing_consent_patient", "hospital_id", "patient_id", "purpose_code"),
     )
     id = Column(Integer, primary_key=True)
