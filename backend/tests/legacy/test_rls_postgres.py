@@ -67,6 +67,11 @@ TENANT_TABLES = {
     "role_permission_grants", "finance_transactions", "audit_events",
     "report_jobs", "webhook_endpoints", "integration_events",
     "equipment", "preventive_maintenance", "operational_alerts",
+    "specialties", "professional_specialties", "professional_links", "rooms",
+    "appointments", "encounters", "clinical_notes", "patient_allergies",
+    "medication_interaction_rules", "prescriptions", "prescription_templates",
+    "medication_safety_alerts", "exam_orders", "prescription_deliveries",
+    "communication_consents",
 }
 
 

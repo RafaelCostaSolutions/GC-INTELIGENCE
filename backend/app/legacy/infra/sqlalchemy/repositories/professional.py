@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.legacy.errors import ApiError
 from app.legacy.infra.sqlalchemy.models import models
 from app.legacy.schema import schemas
 
@@ -14,7 +15,17 @@ class ProfessionalRepository():
         self.db = db
         self.hospital_id = hospital_id
 
+    def _validate_user_link(self, user_id):
+        if user_id is None:
+            return
+        linked_user = self.db.query(models.User).filter_by(
+            id=user_id, hospital_id=self.hospital_id, active=True
+        ).first()
+        if linked_user is None:
+            raise ApiError(422, "INVALID_PROFESSIONAL_USER", "Usuário vinculado deve pertencer à mesma instituição")
+
     def create(self, professional: schemas.Professional):
+        self._validate_user_link(professional.user_id)
         db_professional = models.Professional(hospital_id=self.hospital_id)
         for field in FIELDS:
             setattr(db_professional, field, getattr(professional, field))
@@ -36,6 +47,7 @@ class ProfessionalRepository():
     def update(self, id: int, professional: schemas.Professional):
         db_professional = self.get(id)
         if db_professional:
+            self._validate_user_link(professional.user_id)
             for field in FIELDS:
                 setattr(db_professional, field, getattr(professional, field))
             self.db.commit()

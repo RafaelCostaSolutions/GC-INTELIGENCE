@@ -11,6 +11,7 @@ _TEST_DB.unlink(missing_ok=True)
 os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB.as_posix()}"
 os.environ["AUTH_DEBUG"] = "true"
+os.environ["SIGNING_KEY"] = "test-only-signing-key-with-at-least-32-characters"
 os.environ["AUTH_ALLOW_PUBLIC_REGISTRATION"] = "true"
 
 # Imports must happen after environment setup so settings use the isolated DB.
@@ -19,5 +20,6 @@ from app.db.session import engine  # noqa: E402
 from app.legacy.infra.sqlalchemy.models import models  # noqa: E402, F401
 from app.modules import models as gc_module_models  # noqa: E402, F401
 from app.modules import operations_models as gc_operations_models  # noqa: E402, F401
+from app.modules import clinical_models as gc_clinical_models  # noqa: E402, F401
 
 Base.metadata.create_all(bind=engine)

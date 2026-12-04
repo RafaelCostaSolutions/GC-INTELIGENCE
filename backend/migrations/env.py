@@ -8,6 +8,7 @@ from app.db.base import Base
 from app.legacy.infra.sqlalchemy.models import models  # noqa: F401
 from app.modules import models as gc_module_models  # noqa: F401
 from app.modules import operations_models as gc_operations_models  # noqa: F401
+from app.modules import clinical_models as gc_clinical_models  # noqa: F401
 
 config = context.config
 migration_url = settings.migration_database_url or settings.database_url

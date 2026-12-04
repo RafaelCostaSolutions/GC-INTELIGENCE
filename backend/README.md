@@ -17,7 +17,7 @@ Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, 
 
 ## Multi-tenancy
 
-A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos, tokens, financeiro, auditoria, relatórios, integrações, equipamentos, manutenções e alertas. A API usa a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
+A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos, tokens, financeiro, auditoria, relatórios, integrações, equipamentos, manutenções, alertas, agenda, prontuário, prescrições, alergias, solicitações de exames e preferências de comunicação. A API usa a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
 
 ## Observabilidade (BE-06)
 
@@ -46,4 +46,12 @@ Upload valida o conteúdo real (PDF/PNG/JPEG/texto), tamanho e hash SHA-256. Sto
 
 ## Testes e migrações
 
-Execute `pytest -v`, `ruff check app tests migrations` e `mypy app`. Testes de RLS devem usar PostgreSQL com role não privilegiada. A migration nova é `0009_equipment_maintenance_alerts`; após atualizar o código, aplique `docker compose --profile tools run --rm migrate`. Nunca use dados reais de pacientes antes da revisão de segurança, privacidade, backups e requisitos regulatórios.
+Execute `pytest -v`, `ruff check app tests migrations` e `mypy app`. Testes de RLS devem usar PostgreSQL com role não privilegiada. As migrations novas são `0009_equipment_maintenance_alerts` e `0010_clinical_workflows`; após atualizar o código, aplique `docker compose --profile tools run --rm migrate`. Nunca use dados reais de pacientes antes da revisão de segurança, privacidade, backups e requisitos regulatórios.
+
+## Fluxos clínicos (BE-10 a BE-15 / GC-20 a GC-26)
+
+Consulte [docs/clinical-workflows.md](docs/clinical-workflows.md) para contratos de pacientes, profissionais, especialidades, agenda, check-in, prontuário, prescrição, alertas de alergia/interação, solicitações de exames e WhatsApp. A busca de pacientes aceita `q` ou `cpf`; a busca global está em `GET /api/v1/search`.
+
+Para WhatsApp, configure `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` e `WHATSAPP_API_VERSION`. O paciente precisa ter autorização de comunicação registrada. A API envia apenas aviso genérico com link do portal; o frontend precisa disponibilizar o acesso autenticado aos documentos. A API não transmite o conteúdo clínico diretamente na mensagem.
+
+**Limites regulatórios e clínicos:** a numeração de receitas especiais é identificador interno e não substitui talonário/numeração oficial; HMAC-SHA256 não é assinatura ICP-Brasil. As regras de interação medicamentosa são cadastradas e revisadas pela instituição e não constituem base farmacológica completa. Não utilizar os alertas como decisão clínica autônoma.

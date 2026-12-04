@@ -1,4 +1,8 @@
+import re
+
 from sqlalchemy.orm import Session
+
+from app.legacy.errors import ApiError
 
 from app.legacy.infra.sqlalchemy.models import models
 from app.legacy.schema import schemas
@@ -15,10 +19,25 @@ class PatientRepository():
         self.db = db
         self.hospital_id = hospital_id
 
+    def _normalized_cpf(self, value):
+        if not value:
+            return None
+        digits = re.sub(r"\D", "", value)
+        # Preserve compatibility with historical records imported before CPF validation.
+        # New clients should submit the complete 11-digit CPF; oversized values are rejected.
+        if len(digits) > 11:
+            raise ApiError(422, "INVALID_CPF", "CPF não pode conter mais de 11 dígitos")
+        return digits
+
     def create(self, patient: schemas.Patient):
+        cpf = self._normalized_cpf(patient.cpf)
+        if cpf and self.db.query(models.Patient).filter_by(
+            hospital_id=self.hospital_id, cpf=cpf
+        ).first():
+            raise ApiError(409, "CONFLICT", "Já existe um registro com esses dados")
         db_patient = models.Patient(hospital_id=self.hospital_id)
         for field in FIELDS:
-            setattr(db_patient, field, getattr(patient, field))
+            setattr(db_patient, field, cpf if field == "cpf" else getattr(patient, field))
         self.db.add(db_patient)
         self.db.commit()
         self.db.refresh(db_patient)
@@ -37,8 +56,16 @@ class PatientRepository():
     def update(self, id: int, patient: schemas.Patient):
         db_patient = self.get(id)
         if db_patient:
+            cpf = self._normalized_cpf(patient.cpf)
+            duplicate = self.db.query(models.Patient).filter(
+                models.Patient.hospital_id == self.hospital_id,
+                models.Patient.cpf == cpf,
+                models.Patient.id != id,
+            ).first() if cpf else None
+            if duplicate:
+                raise ApiError(409, "PATIENT_CPF_EXISTS", "Já existe paciente com este CPF nesta instituição")
             for field in FIELDS:
-                setattr(db_patient, field, getattr(patient, field))
+                setattr(db_patient, field, cpf if field == "cpf" else getattr(patient, field))
             self.db.commit()
             self.db.refresh(db_patient)
         return db_patient
