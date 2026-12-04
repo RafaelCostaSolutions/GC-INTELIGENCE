@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import date, datetime, timedelta, timezone
+import hmac
 from decimal import Decimal
 from typing import Literal
 
@@ -23,7 +24,7 @@ from app.legacy.auth.rbac import Role, require_roles
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import Patient, Professional, User
 from app.modules.audit import record_audit
-from app.modules.clinical_models import Room
+from app.modules.clinical_models import Appointment, CommunicationConsent, Room
 from app.modules.lab_models import LabExam, LabOrder
 from app.modules.operations_models import Equipment
 from app.modules.clinic_lab_extensions_models import (
@@ -137,10 +138,11 @@ class PayoutIn(BaseModel):
     period_end: date
     contract_model: Literal["fixed", "percentage", "per_visit"]
     fixed_amount: Decimal = Decimal("0")
-    percentage: Decimal = Decimal("0")
+    percentage: Decimal = Field(default=Decimal("0"), ge=0, le=100)
     visit_count: int = Field(default=0, ge=0)
-    per_visit_amount: Decimal = Decimal("0")
-    gross_revenue: Decimal = Decimal("0")
+    per_visit_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    gross_revenue: Decimal = Field(default=Decimal("0"), ge=0)
+    fixed_amount: Decimal = Field(default=Decimal("0"), ge=0)
 
 
 class ResultIn(BaseModel):
@@ -167,7 +169,6 @@ class ReportIn(BaseModel):
 class DeliveryIn(BaseModel):
     channel: Literal["portal", "whatsapp", "email", "print"]
     destination: str | None = Field(default=None, max_length=180)
-    consent_verified: bool = False
 
 
 class QualityControlIn(BaseModel):
@@ -352,6 +353,23 @@ def create_shift(body: ShiftIn, request: Request, tenant: int = Depends(current_
     return save(db, ProfessionalShift(hospital_id=tenant, created_by=user.id, **body.model_dump()), tenant, user, request, "clinic.shift.created", "professional_shift", {"professional_id": body.professional_id})
 
 
+@router.get("/clinic/professional-productivity")
+def professional_productivity(professional_id: int, date_from: date, date_to: date, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    professional(db, tenant, professional_id)
+    if date_to < date_from:
+        raise ApiError(422, "INVALID_PERIOD", "Período inválido")
+    start = datetime.combine(date_from, datetime.min.time())
+    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time())
+    completed = db.query(Appointment).filter(
+        Appointment.hospital_id == tenant,
+        Appointment.professional_id == professional_id,
+        Appointment.status == "completed",
+        Appointment.scheduled_at >= start,
+        Appointment.scheduled_at < end,
+    ).count()
+    return {"professional_id": professional_id, "period": {"from": date_from, "to": date_to}, "completed_appointments": completed, "source": "appointments", "targets_configured": False}
+
+
 @router.post("/clinic/professional-payouts", status_code=201)
 def calculate_payout(body: PayoutIn, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
     professional(db, tenant, body.professional_id)
@@ -375,7 +393,7 @@ def create_lab_result(body: ResultIn, request: Request, tenant: int = Depends(cu
     patient(db, tenant, body.patient_id)
     order = db.query(LabOrder).filter_by(id=body.order_id, hospital_id=tenant).first()
     exam = db.query(LabExam).filter_by(id=body.exam_id, hospital_id=tenant, active=True).first()
-    if order is None or exam is None or order.patient_id != body.patient_id:
+    if order is None or exam is None or order.patient_id != body.patient_id or body.exam_id not in (order.exam_ids or []):
         raise ApiError(422, "INVALID_REFERENCE", "Pedido, paciente ou exame não pertencem à instituição ou não correspondem")
     row = LabResultRecord(hospital_id=tenant, created_by=user.id, **body.model_dump())
     return save(db, row, tenant, user, request, "lab.result.created", "lab_result", {"order_id": body.order_id, "exam_id": body.exam_id})
@@ -456,7 +474,7 @@ def issue_report(result_id: int, body: ReportIn, request: Request, tenant: int =
     digest = hashlib.sha256(body.content.encode("utf-8")).hexdigest()
     # Current signing key is used only to bind this immutable payload to this service.
     signing_secret = settings.signing_key or settings.secret_key
-    signature = hashlib.sha256((signing_secret.get_secret_value() + digest).encode("utf-8")).hexdigest()
+    signature = hmac.new(signing_secret.get_secret_value().encode("utf-8"), digest.encode("utf-8"), hashlib.sha256).hexdigest()
     row = LabReportVersion(hospital_id=tenant, result_id=result.id, version=version, content=body.content,
                            content_sha256=digest, signature_hash=signature, is_second_copy=body.second_copy,
                            requested_by=user.id)
@@ -469,10 +487,24 @@ def request_result_delivery(result_id: int, body: DeliveryIn, request: Request, 
     result = lab_result(db, tenant, result_id)
     if result.status != "released":
         raise ApiError(409, "RESULT_NOT_RELEASED", "Resultado ainda não foi liberado")
-    if body.channel in ("whatsapp", "email") and not body.consent_verified:
-        raise ApiError(403, "CONSENT_REQUIRED", "Consentimento para este canal precisa ser verificado")
+    consent_verified = False
+    if body.channel in ("whatsapp", "email"):
+        consent = db.query(CommunicationConsent).filter_by(
+            hospital_id=tenant, patient_id=result.patient_id, channel=body.channel, granted=True
+        ).first()
+        if consent is None:
+            raise ApiError(403, "CONSENT_REQUIRED", "Não há consentimento ativo registrado para este canal")
+        consent_verified = True
+    destination = body.destination
+    masked = None
+    if destination:
+        if "@" in destination:
+            local, domain = destination.split("@", 1)
+            masked = (local[:1] + "***@" + domain) if local else "***@" + domain
+        else:
+            masked = ("*" * max(0, len(destination) - 4)) + destination[-4:]
     row = LabResultDelivery(hospital_id=tenant, result_id=result.id, channel=body.channel,
-                            destination_masked=body.destination, consent_verified=body.consent_verified,
+                            destination_masked=masked, consent_verified=consent_verified,
                             status="queued", requested_by=user.id)
     return save(db, row, tenant, user, request, "lab.result.delivery_queued", "lab_result_delivery", {"channel": body.channel})
 
@@ -657,6 +689,21 @@ def appeal_claim(claim_id: int, appeal_status: Literal["pending", "in_progress",
         raise ApiError(409, "INVALID_STATE", "Somente glosas podem receber recurso")
     row.appeal_status = appeal_status
     audit(db, tenant, user, request, "finance.clinic.claim.appeal_updated", "clinic_claim", row.id, {"appeal_status": appeal_status})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.post("/finance/clinic/receivables/{receivable_id}/settle")
+def settle_receivable(receivable_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    row = db.query(ClinicReceivable).filter_by(id=receivable_id, hospital_id=tenant).first()
+    if row is None:
+        raise not_found("Conta a receber")
+    if row.status != "pending":
+        raise ApiError(409, "INVALID_STATE", "Conta não está pendente")
+    row.status = "paid"
+    row.received_at = datetime.now(timezone.utc)
+    audit(db, tenant, user, request, "finance.clinic.receivable.settled", "clinic_receivable", row.id, {"status": row.status})
     db.commit()
     db.refresh(row)
     return row
