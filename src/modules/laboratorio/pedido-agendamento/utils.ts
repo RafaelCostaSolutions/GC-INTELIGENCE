@@ -6,7 +6,7 @@ export function labEligibility(convenio: string, examNames: string[]) {
   const perExam = examNames.map(name => {
     const ex = SEED_EXAMS.find(e => e.name === name);
     const price = ex?.price || 0;
-    const coverage: "Coberto" | "Parcial" | "Não coberto" = convenio === "Particular" ? "Coberto" : convenio === "SUS" && ex?.area === "Imagem" ? "Parcial" : convenio === "Amil" && ex?.area === "Hormonal" ? "Parcial" : "Coberto";
+    const coverage: "Coberto" | "Parcial" = convenio === "Particular" ? "Coberto" : convenio === "SUS" && ex?.area === "Imagem" ? "Parcial" : convenio === "Amil" && ex?.area === "Hormonal" ? "Parcial" : "Coberto";
     const covered = coverage === "Coberto" ? price : coverage === "Parcial" ? Math.round(price * 0.6 * 100) / 100 : 0;
     const copart = Math.round((price - covered) * 100) / 100;
     return { name, price, coverage, covered, copart, area: ex?.area || "—" };
@@ -15,6 +15,6 @@ export function labEligibility(convenio: string, examNames: string[]) {
   const coveredTotal = perExam.reduce((s, x) => s + x.covered, 0);
   const copartTotal = Math.round((total - coveredTotal) * 100) / 100;
   const needsAuth = perExam.some(x => x.area === "Imagem" || x.price >= 400) || convenio === "SUS";
-  const overall: "Coberto" | "Parcial" | "Não coberto" = perExam.some(x => x.coverage === "Não coberto") ? "Não coberto" : perExam.some(x => x.coverage === "Parcial") ? "Parcial" : "Coberto";
+  const overall: "Coberto" | "Parcial" = perExam.some(x => x.coverage === "Parcial") ? "Parcial" : "Coberto";
   return { perExam, total, coveredTotal, copartTotal, carencia, needsAuth, overall };
 }
