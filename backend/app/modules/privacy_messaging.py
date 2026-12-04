@@ -22,7 +22,7 @@ from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import Patient, User
 from app.modules.audit import record_audit
 from app.modules.clinical_models import Appointment, CommunicationConsent
-from app.modules.lab_models import LabCollectionAppointment, LabOrder
+from app.modules.lab_models import LabCollectionAppointment, LabOrder, LabSpecimen
 from app.modules.operations_models import PreventiveMaintenance
 from app.modules.privacy_messaging_models import (
     DataSubjectRequest, LabPatientJourneyMessage, MaintenanceImpact,
@@ -146,6 +146,30 @@ def create_processing_activity(
     db.add(row)
     db.flush()
     _audit(db, tenant, user, request, "privacy.processing_activity.created",
+           "processing_activity", row.id, {"purpose_code": row.purpose_code, "legal_basis": row.legal_basis})
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.patch("/privacy/processing-activities/{purpose_code}")
+def update_processing_activity(
+    purpose_code: str, body: ProcessingActivityIn, request: Request,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*MANAGERS)),
+):
+    row = db.query(ProcessingActivity).filter_by(
+        hospital_id=tenant, purpose_code=purpose_code,
+    ).first()
+    if row is None:
+        raise not_found("Atividade de tratamento")
+    if body.purpose_code != purpose_code:
+        raise ApiError(422, "PURPOSE_CODE_IMMUTABLE", "O código da finalidade não pode ser alterado")
+    if body.legal_basis not in LEGAL_BASES:
+        raise ApiError(422, "INVALID_LEGAL_BASIS", "Base legal não reconhecida")
+    for key, value in body.model_dump(exclude={"purpose_code"}).items():
+        setattr(row, key, value)
+    _audit(db, tenant, user, request, "privacy.processing_activity.updated",
            "processing_activity", row.id, {"purpose_code": row.purpose_code, "legal_basis": row.legal_basis})
     db.commit()
     db.refresh(row)
@@ -415,6 +439,18 @@ def create_lab_journey_message(
             ).first()
             if order is None:
                 raise not_found("Pedido laboratorial")
+    if body.event_type in ("queue_update", "result_available", "recollection_required", "satisfaction_request") and order is None:
+        raise ApiError(422, "LAB_ORDER_REQUIRED", "Este evento exige um pedido laboratorial vinculado")
+    if body.event_type in ("appointment_reminder", "appointment_confirmation") and collection is None:
+        raise ApiError(422, "COLLECTION_APPOINTMENT_REQUIRED", "Lembrete e confirmação exigem agendamento de coleta")
+    if body.event_type in ("result_available", "satisfaction_request") and order.status != "completed":
+        raise ApiError(409, "LAB_ORDER_NOT_COMPLETED", "O pedido ainda não foi concluído")
+    if body.event_type == "recollection_required":
+        recollection = db.query(LabSpecimen).filter_by(
+            hospital_id=tenant, order_id=order.id, status="recollect_required",
+        ).first()
+        if recollection is None:
+            raise ApiError(409, "RECOLLECTION_NOT_REQUIRED", "Não há amostra marcada para recoleta")
     template = MESSAGE_TEMPLATES[body.event_type]
     row = LabPatientJourneyMessage(
         hospital_id=tenant, patient_id=patient.id, order_id=order.id if order else None,
