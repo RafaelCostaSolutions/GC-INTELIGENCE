@@ -25,6 +25,7 @@ app.add_middleware(
 )
 setup_logging(app)
 instrument_app(app)
+app.add_middleware(EdgeSecurityMiddleware)
 register_error_handlers(app)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
