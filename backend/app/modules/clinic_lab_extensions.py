@@ -278,14 +278,18 @@ def book_procedure(body: ProcedureIn, request: Request, tenant: int = Depends(cu
         equipment = db.query(Equipment).filter_by(id=body.equipment_id, hospital_id=tenant, active=1, status="active").first()
         if equipment is None:
             raise not_found("Equipamento disponível")
+    resource_conflicts = [
+        OutpatientProcedure.room_id == body.room_id,
+        OutpatientProcedure.professional_id == body.professional_id,
+    ]
+    if body.equipment_id is not None:
+        resource_conflicts.append(OutpatientProcedure.equipment_id == body.equipment_id)
     conflict = db.query(OutpatientProcedure).filter(
         OutpatientProcedure.hospital_id == tenant,
         OutpatientProcedure.status.in_(("scheduled", "in_progress")),
         OutpatientProcedure.starts_at < body.ends_at,
         OutpatientProcedure.ends_at > body.starts_at,
-        or_(OutpatientProcedure.room_id == body.room_id,
-            OutpatientProcedure.professional_id == body.professional_id,
-            and_(body.equipment_id.isnot(None), OutpatientProcedure.equipment_id == body.equipment_id)),
+        or_(*resource_conflicts),
     ).first()
     if conflict:
         raise ApiError(409, "RESOURCE_CONFLICT", "Sala, profissional ou equipamento já reservado no período")
@@ -438,7 +442,8 @@ def issue_report(result_id: int, body: ReportIn, request: Request, tenant: int =
     version = (last.version + 1) if last else 1
     digest = hashlib.sha256(body.content.encode("utf-8")).hexdigest()
     # Current signing key is used only to bind this immutable payload to this service.
-    signature = hashlib.sha256((settings.signing_key + digest).encode("utf-8")).hexdigest()
+    signing_secret = settings.signing_key or settings.secret_key
+    signature = hashlib.sha256((signing_secret.get_secret_value() + digest).encode("utf-8")).hexdigest()
     row = LabReportVersion(hospital_id=tenant, result_id=result.id, version=version, content=body.content,
                            content_sha256=digest, signature_hash=signature, is_second_copy=body.second_copy,
                            requested_by=user.id)
