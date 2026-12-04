@@ -6,7 +6,7 @@ from app.modules.clinical import router as clinical_router
 from app.modules.consents.router import router as consents_router
 from app.modules.clinic_lab_extensions import router as clinic_lab_extensions_router
 from app.modules.lab import router as lab_router
-from app.modules.lab_integrations import router as lab_integrations_router\nfrom app.modules.intelligence_reporting import router as intelligence_reporting_router
+from app.modules.lab_integrations import router as lab_integrations_router\nfrom app.modules.intelligence_reporting import router as intelligence_reporting_router\nfrom app.modules.privacy_messaging import router as privacy_messaging_router
 from app.modules.operations import router as operations_router
 from app.modules.router import router as modules_router
 
@@ -19,4 +19,4 @@ api_router.include_router(clinical_router)
 api_router.include_router(consents_router)
 api_router.include_router(clinic_lab_extensions_router)
 api_router.include_router(lab_router)
-api_router.include_router(lab_integrations_router)\napi_router.include_router(intelligence_reporting_router)
+api_router.include_router(lab_integrations_router)\napi_router.include_router(intelligence_reporting_router)\napi_router.include_router(privacy_messaging_router)
