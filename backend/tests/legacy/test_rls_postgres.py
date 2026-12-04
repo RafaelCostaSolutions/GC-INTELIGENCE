@@ -72,6 +72,7 @@ TENANT_TABLES = {
     "medication_interaction_rules", "prescriptions", "prescription_templates",
     "medication_safety_alerts", "exam_orders", "prescription_deliveries",
     "communication_consents",
+    "consent_terms", "patient_consents", "consent_signatories", "encounter_incidents",
 }
 
 

@@ -21,3 +21,18 @@ A assinatura atual é HMAC-SHA256, vinculada ao hash e ao ID do signatário. É 
 ## Migrações
 
 A migration `0005` adiciona tipo institucional, vincula tokens ao tenant, ativa RLS para usuários e tokens e registra metadados do algoritmo/chave de assinatura. Não editar migrations aplicadas; evoluir por novas migrations.
+
+## Termos de consentimento e intercorrências (GC-144)
+
+O módulo fica em `app/modules/consents/` e usa quatro tabelas, todas com `hospital_id` e com a policy `tenant_isolation` de RLS (migration `0015`).
+
+| Tabela | O que guarda |
+|---|---|
+| `consent_terms` | Modelo do termo: título, versão e texto. O mesmo título não pode repetir a versão dentro da instituição. |
+| `patient_consents` | Termo assinado por um paciente, com a versão do termo no momento da assinatura, a data e, se houver, o atendimento (`encounter_id`). |
+| `consent_signatories` | Quem assinou: paciente, responsável, profissional ou testemunha. Todo consentimento precisa do paciente ou do responsável. |
+| `encounter_incidents` | Intercorrência ligada a um atendimento, com gravidade (`low`, `moderate`, `severe`), descrição, conduta e horário. |
+
+Nada é apagado. Termos e intercorrências são desativados (`active = false`) e consentimentos são revogados, com data, autor e motivo. Toda criação, alteração, revogação e desativação gera um evento em `audit_events`. A descrição clínica da intercorrência não é copiada para a auditoria.
+
+Rotas em `/api/v1`: `consent-terms`, `patients/{id}/consents`, `consents/{id}`, `consents/{id}/revoke`, `encounters/{id}/incidents` e `incidents/{id}`.
