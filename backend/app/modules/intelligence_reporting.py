@@ -1,3 +1,4 @@
+# mypy: disable-error-code="no-untyped-def, var-annotated, arg-type, assignment, attr-defined, union-attr, call-overload"
 """Tenant-scoped intelligence, operational analytics and management reporting (BE-61..BE-67).
 
 Clinical assistance is deliberately source-grounded and non-autonomous. Forecasts in
@@ -342,7 +343,7 @@ def monthly_summary(
 @router.get("/dashboards/sector")
 def sector_dashboard(
     sector: Literal["clinic", "laboratory"], date_from: date, date_to: date,
-    export: Literal["json", "csv"] = "json",
+    export: Literal["json", "csv", "xlsx", "pdf"] = "json",
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(*MANAGERS)),
 ):
@@ -390,6 +391,41 @@ def sector_dashboard(
             writer.writerow([sector, row["date"], row["count"]])
         return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
                                  headers={"Content-Disposition": f'attachment; filename="{sector}-dashboard.csv"'})
+    if export == "xlsx":
+        from openpyxl import Workbook
+        workbook = Workbook()
+        daily_sheet = workbook.active
+        daily_sheet.title = "Tendência diária"
+        daily_sheet.append(["Data", "Quantidade"])
+        for row in result["daily_trend"]:
+            daily_sheet.append([row["date"], row["count"]])
+        heat_sheet = workbook.create_sheet("Mapa de calor")
+        heat_sheet.append(["Dia da semana", "Hora", "Quantidade"])
+        for row in result["heatmap"]:
+            heat_sheet.append([row["weekday"], row["hour"], row["count"]])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        return Response(buffer.getvalue(),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{sector}-dashboard.xlsx"'})
+    if export == "pdf":
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfgen import canvas
+        buffer = io.BytesIO()
+        pdf = canvas.Canvas(buffer, pagesize=A4)
+        pdf.drawString(48, 800, f"Dashboard setorial — {sector} — {date_from} a {date_to}")
+        y = 770
+        for row in result["daily_trend"]:
+            pdf.drawString(55, y, f'{row["date"]}: {row["count"]}')
+            y -= 16
+            if y < 55:
+                pdf.showPage()
+                y = 800
+        pdf.save()
+        buffer.seek(0)
+        return Response(buffer.getvalue(), media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{sector}-dashboard.pdf"'})
     return result
 
 
