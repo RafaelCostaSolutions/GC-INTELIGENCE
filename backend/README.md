@@ -77,3 +77,9 @@ Esses recursos exigem configuração operacional. Não afirmam que carga, restau
 ## Inteligência e relatórios (BE-61 a BE-67)
 
 Consulte [docs/be61-be67-intelligence-reporting.md](docs/be61-be67-intelligence-reporting.md) para contratos, fórmula do indicador de eficiência, limitações dos baselines e endpoints de IA/relatórios.
+
+
+## Jornada laboratorial e LGPD (BE-68 a BE-70)
+
+Consulte [docs/be68-be70-patient-journey-lgpd.md](docs/be68-be70-patient-journey-lgpd.md) para a jornada de comunicação, integração dos impactos de manutenção e governança de dados pessoais.
+Migration: `0017_privacy_messaging`. Configure finalidade e base legal, consentimentos, telefone e credenciais do WhatsApp antes de habilitar mensagens. A comunicação usa conteúdo genérico; resultados e dados clínicos permanecem no portal autenticado.
