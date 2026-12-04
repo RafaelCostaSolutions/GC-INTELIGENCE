@@ -23,12 +23,11 @@ from app.legacy.auth.rbac import Role, require_roles
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import Patient, User
 from app.modules.audit import record_audit
-from app.modules.clinical_models import Appointment, ClinicalNote, Encounter, PatientAllergy
+from app.modules.clinical_models import Appointment, ClinicalNote, PatientAllergy
 from app.modules.clinic_lab_extensions_models import (
     ClinicReceivable, InventoryItem, LabFinanceEntry, LabResultRecord, QualityControlRun,
 )
 from app.modules.lab_models import LabOrder
-from app.modules.models import FinanceTransaction
 from app.modules.operations_models import Equipment, OperationalAlert, PreventiveMaintenance
 
 router = APIRouter(tags=["intelligence-reporting"])
