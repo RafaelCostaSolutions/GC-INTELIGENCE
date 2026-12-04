@@ -176,7 +176,7 @@ export function ProcedimentosEstruturaModule({ patients, onUpdatePatient, onNoti
     onNotice(`Chamado de manutenção aberto para ${eq.name}. O equipamento ficou “Em manutenção” e o chamado aparece no histórico do equipamento.`);
   }
   async function advanceTicket(t: EquipmentTicketRec) {
-    const nextStatus = t.status === "Aberto" ? "Em atendimento" : t.status === "Em atendimento" ? "Concluído" : "Concluído";
+    const nextStatus: EquipmentTicketRec["status"] = t.status === "Aberto" ? "Em atendimento" : t.status === "Em atendimento" ? "Concluído" : "Concluído";
     const next = { ...t, status: nextStatus }; setTickets(prev => prev.map(x => x.id === t.id ? next : x)); persist("equipment_ticket", next);
     if (nextStatus === "Concluído") { const othersOpen = tickets.some(x => x.equipmentId === t.equipmentId && x.id !== t.id && x.status !== "Concluído"); if (!othersOpen) { const eq = equipments.find(e => e.id === t.equipmentId); if (eq) { const nEq = { ...eq, status: "Operacional" as const }; setEquipments(prev => prev.map(x => x.id === eq.id ? nEq : x)); persist("clinic_equipment", nEq); } } }
     onNotice(`Chamado de ${t.equipmentName}: ${nextStatus}.`);
