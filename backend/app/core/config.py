@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, validation_alias="MAX_UPLOAD_BYTES")
     signing_key: SecretStr | None = Field(default=None, validation_alias="SIGNING_KEY")
 
-    redis_url: str = Field(default="redis://localhost:6379/0", validation_alias="REDIS_URL")
+    redis_url: str = Field(default="redis://localhost:6379/0", validation_alias="REDIS_URL")\n    rate_limit_enabled: bool = Field(default=True, validation_alias="RATE_LIMIT_ENABLED")\n    rate_limit_requests_per_minute: int = Field(default=120, ge=1, le=10000, validation_alias="RATE_LIMIT_REQUESTS_PER_MINUTE")\n    rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600, validation_alias="RATE_LIMIT_WINDOW_SECONDS")
     s3_enabled: bool = Field(default=False, validation_alias="S3_ENABLED")
     s3_endpoint_url: str | None = Field(default=None, validation_alias="S3_ENDPOINT_URL")
     s3_bucket: str = Field(default="gc-intelligence", validation_alias="S3_BUCKET")
