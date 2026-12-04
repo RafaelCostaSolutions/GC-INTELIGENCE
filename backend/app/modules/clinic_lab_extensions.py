@@ -7,8 +7,8 @@ to run a trained predictive model or execute operational actions.
 from __future__ import annotations
 
 import hashlib
-from datetime import date, datetime, timedelta, timezone
 import hmac
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
@@ -137,7 +137,6 @@ class PayoutIn(BaseModel):
     period_start: date
     period_end: date
     contract_model: Literal["fixed", "percentage", "per_visit"]
-    fixed_amount: Decimal = Decimal("0")
     percentage: Decimal = Field(default=Decimal("0"), ge=0, le=100)
     visit_count: int = Field(default=0, ge=0)
     per_visit_amount: Decimal = Field(default=Decimal("0"), ge=0)
