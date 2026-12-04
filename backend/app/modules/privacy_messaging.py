@@ -475,6 +475,24 @@ def create_lab_journey_message(
     return row
 
 
+@router.get("/lab/patient-journey")
+def list_lab_patient_journey(
+    patient_id: int | None = None, order_id: int | None = None,
+    tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_roles(*CLINICAL)),
+):
+    query = db.query(LabPatientJourneyMessage).filter_by(hospital_id=tenant)
+    if patient_id is not None:
+        _patient(db, tenant, patient_id)
+        query = query.filter_by(patient_id=patient_id)
+    if order_id is not None:
+        order = db.query(LabOrder).filter_by(id=order_id, hospital_id=tenant).first()
+        if order is None:
+            raise not_found("Pedido laboratorial")
+        query = query.filter_by(order_id=order_id)
+    return query.order_by(LabPatientJourneyMessage.created_at.desc()).limit(500).all()
+
+
 @router.post("/lab/patient-journey/{message_id}/handoff")
 def handoff_lab_journey(
     message_id: int, body: HandoffIn, request: Request,
