@@ -455,7 +455,7 @@ def validate_lab_result(result_id: int, request: Request, tenant: int = Depends(
     row.status = "released"
     row.released_at = datetime.now(UTC)
     row.validated_by = user.id
-    row.validated_at = datetime.now(timezone.utc)
+    row.validated_at = datetime.now(UTC)
     audit(db, tenant, user, request, "lab.result.released", "lab_result", row.id, {"critical": row.critical})
     db.commit()
     db.refresh(row)
@@ -701,7 +701,7 @@ def settle_receivable(receivable_id: int, request: Request, tenant: int = Depend
     if row.status != "pending":
         raise ApiError(409, "INVALID_STATE", "Conta não está pendente")
     row.status = "paid"
-    row.received_at = datetime.now(timezone.utc)
+    row.received_at = datetime.now(UTC)
     audit(db, tenant, user, request, "finance.clinic.receivable.settled", "clinic_receivable", row.id, {"status": row.status})
     db.commit()
     db.refresh(row)
@@ -743,4 +743,4 @@ def clinic_ai_suggestions(request: Request, tenant: int = Depends(current_hospit
         audit(db, tenant, user, request, "ai.clinic.suggestion.generated", "clinic_resource_suggestion", row.id, {"category": row.category, "confidence": row.confidence})
         response.append({"id": row.id, **data})
     db.commit()
-    return {"mode": "rule_based_assistance", "generated_at": datetime.now(timezone.utc), "period": {"as_of": now.isoformat()}, "uncertainty": "Estas recomendações são regras operacionais explicáveis, não previsões produzidas por modelo treinado.", "suggestions": response, "automatic_actions_executed": False}
+    return {"mode": "rule_based_assistance", "generated_at": datetime.now(UTC), "period": {"as_of": now.isoformat()}, "uncertainty": "Estas recomendações são regras operacionais explicáveis, não previsões produzidas por modelo treinado.", "suggestions": response, "automatic_actions_executed": False}
