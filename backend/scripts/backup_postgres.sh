@@ -15,7 +15,7 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 tmp="$BACKUP_DIR/gc_intelligence_$stamp.dump"
 encrypted="$tmp.age"
 
-pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file="$tmp"
+pg_dump --dbname="${DATABASE_URL/postgresql+psycopg/postgresql}" --format=custom --no-owner --no-acl --file="$tmp"
 age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$encrypted" "$tmp"
 sha256sum "$encrypted" > "$encrypted.sha256"
 rm -f "$tmp"
