@@ -2,8 +2,6 @@
 """LGPD governance, laboratory patient journey and cross-sector maintenance impact APIs."""
 from __future__ import annotations
 
-import hashlib
-import hmac
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Literal
