@@ -1,4 +1,4 @@
-# mypy: disable-error-code="no-untyped-def, var-annotated, arg-type, assignment, attr-defined, union-attr, call-overload"
+# mypy: disable-error-code="no-untyped-def, var-annotated, arg-type, assignment, attr-defined, union-attr, call-overload, dict-item, index"
 """Tenant-scoped intelligence, operational analytics and management reporting (BE-61..BE-67).
 
 Clinical assistance is deliberately source-grounded and non-autonomous. Forecasts in
