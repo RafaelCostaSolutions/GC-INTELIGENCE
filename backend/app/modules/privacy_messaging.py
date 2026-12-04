@@ -82,6 +82,7 @@ class ProcessingActivityIn(BaseModel):
     data_categories: list[str] = Field(default_factory=list, max_length=30)
     retention_days: int | None = Field(default=None, ge=1, le=36500)
     owner_department: str | None = Field(default=None, max_length=120)
+    active: bool = True
 
 
 class ProcessingConsentIn(BaseModel):
@@ -211,7 +212,7 @@ def record_processing_consent(
     row = ProcessingConsent(
         hospital_id=tenant, patient_id=patient_id, purpose_code=body.purpose_code,
         legal_basis=activity.legal_basis, consent_version=body.consent_version,
-        status="granted" if body.granted else "revoked", source=body.source,
+        status="granted" if body.granted else "denied", source=body.source,
         recorded_by=user.id, revoked_at=None if body.granted else datetime.now(UTC),
         revoked_by=None if body.granted else user.id,
         revocation_reason=None if body.granted else "Consentimento não concedido",
@@ -313,8 +314,8 @@ def update_data_subject_request(
         raise not_found("Solicitação do titular")
     if body.status == "completed" and not body.resolution_summary:
         raise ApiError(422, "RESOLUTION_REQUIRED", "Informe a resolução antes de concluir")
-    if row.request_type == "deletion" and body.status == "completed":
-        raise ApiError(409, "LEGAL_REVIEW_REQUIRED", "Pedido de eliminação exige análise de retenção e aprovação jurídica; não há exclusão automática")
+    if row.request_type == "deletion" and body.status == "completed" and row.status != "legal_review":
+        raise ApiError(409, "LEGAL_REVIEW_REQUIRED", "Pedido de eliminação só pode ser encerrado após revisão de retenção e aprovação jurídica")
     row.status = body.status
     if body.assigned_to is not None:
         assignee = db.query(User).filter_by(id=body.assigned_to, hospital_id=tenant, active=True).first()
@@ -556,6 +557,10 @@ def create_maintenance_impact(
     ).first()
     if maintenance is None:
         raise not_found("Chamado de manutenção")
+    if body.sector == "laboratory" and body.order_id is None:
+        raise ApiError(422, "LAB_ORDER_REQUIRED", "Impacto no Laboratório exige pedido laboratorial vinculado")
+    if body.sector == "clinic" and body.appointment_id is None:
+        raise ApiError(422, "APPOINTMENT_REQUIRED", "Impacto na Clínica exige agendamento vinculado")
     if body.order_id is not None:
         order = db.query(LabOrder).filter_by(id=body.order_id, hospital_id=tenant).first()
         if order is None:
