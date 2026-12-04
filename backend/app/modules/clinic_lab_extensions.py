@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -421,7 +421,7 @@ def inpatient_results(unit: str | None = None, bed: str | None = None, tenant: i
         q = q.filter(InpatientResultLink.unit == unit)
     if bed:
         q = q.filter(InpatientResultLink.bed == bed)
-    return [{"result_id": r.id, "patient_id": r.patient_id, "analyte": r.analyte, "value": r.value, "critical": r.critical, "status": r.status, "bed": l.bed, "unit": l.unit} for r, l in q.order_by(LabResultRecord.created_at.desc()).all()]
+    return [{"result_id": result.id, "patient_id": result.patient_id, "analyte": result.analyte, "value": result.value, "critical": result.critical, "status": result.status, "bed": link.bed, "unit": link.unit} for result, link in q.order_by(LabResultRecord.created_at.desc()).all()]
 
 
 @router.get("/lab/results/{result_id}/history")
@@ -444,7 +444,7 @@ def validate_lab_result(result_id: int, request: Request, tenant: int = Depends(
         raise ApiError(409, "INVALID_STATE", "Resultado já liberado")
     if row.critical:
         if row.validated_by is None:
-            row.validated_by, row.validated_at = user.id, datetime.now(timezone.utc)
+            row.validated_by, row.validated_at = user.id, datetime.now(UTC)
             row.status = "awaiting_second_validation"
             audit(db, tenant, user, request, "lab.result.first_validation", "lab_result", row.id)
             db.commit()
