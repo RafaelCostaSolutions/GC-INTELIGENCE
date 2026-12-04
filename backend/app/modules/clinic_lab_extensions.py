@@ -497,6 +497,12 @@ def review_quality_control(control_id: int, release_lot: bool, request: Request,
     if row.outcome == "fail" and release_lot:
         raise ApiError(409, "FAILED_QC_CANNOT_RELEASE", "Controle reprovado não pode liberar o lote; registre controle aprovado após ação corretiva")
     if row.outcome == "pass" and release_lot:
+        # A reviewed passing control supersedes older failed controls for this lot.
+        db.query(QualityControlRun).filter(
+            QualityControlRun.hospital_id == tenant,
+            QualityControlRun.reagent_lot == row.reagent_lot,
+            QualityControlRun.outcome == "fail",
+        ).update({"blocked": False}, synchronize_session=False)
         db.query(InventoryItem).filter_by(hospital_id=tenant, lot=row.reagent_lot).update({"qc_blocked": False}, synchronize_session=False)
     row.reviewed_by = user.id
     row.blocked = not release_lot
@@ -509,11 +515,22 @@ def review_quality_control(control_id: int, release_lot: bool, request: Request,
 # BE-56 — inventory and lot-aware movements
 @router.post("/inventory/items", status_code=201)
 def create_inventory_item(body: InventoryItemIn, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    qc_hold = db.query(QualityControlRun).filter_by(hospital_id=tenant, reagent_lot=body.lot, blocked=True).count() > 0
     row = InventoryItem(hospital_id=tenant, created_by=user.id, quantity=body.opening_quantity,
                         minimum_quantity=body.minimum_quantity, unit_cost=body.unit_cost,
                         sku=body.sku, name=body.name, category=body.category, unit=body.unit,
-                        lot=body.lot, expires_at=body.expires_at)
-    return save(db, row, tenant, user, request, "inventory.item.created", "inventory_item", {"sku": body.sku, "lot": body.lot})
+                        lot=body.lot, expires_at=body.expires_at, qc_blocked=qc_hold)
+    db.add(row)
+    db.flush()
+    if body.opening_quantity > 0:
+        db.add(InventoryMovement(hospital_id=tenant, item_id=row.id, movement_type="in",
+                                 quantity=body.opening_quantity, reference_type="opening_balance",
+                                 performed_by=user.id))
+    audit(db, tenant, user, request, "inventory.item.created", "inventory_item", row.id,
+          {"sku": body.sku, "lot": body.lot, "opening_quantity": str(body.opening_quantity)})
+    db.commit()
+    db.refresh(row)
+    return row
 
 
 @router.get("/inventory/items")
