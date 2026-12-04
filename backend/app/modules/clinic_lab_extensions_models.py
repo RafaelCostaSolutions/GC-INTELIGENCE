@@ -1,6 +1,6 @@
 """Persistent tenant-scoped models for clinic and laboratory extensions BE-32..BE-60."""
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index,
     Integer, JSON, Numeric, String, Text, UniqueConstraint, func, true,
 )
 from app.db.base import Base
