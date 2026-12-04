@@ -59,3 +59,16 @@ Consulte [docs/clinical-workflows.md](docs/clinical-workflows.md) para contratos
 Para WhatsApp, configure `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` e `WHATSAPP_API_VERSION`. O paciente precisa ter autorização de comunicação registrada. A API envia apenas aviso genérico com link do portal; o frontend precisa disponibilizar o acesso autenticado aos documentos. A API não transmite o conteúdo clínico diretamente na mensagem.
 
 **Limites regulatórios e clínicos:** a numeração de receitas especiais é identificador interno e não substitui talonário/numeração oficial; HMAC-SHA256 não é assinatura ICP-Brasil. As regras de interação medicamentosa são cadastradas e revisadas pela instituição e não constituem base farmacológica completa. Não utilizar os alertas como decisão clínica autônoma.
+
+
+## Confiabilidade e hardening (BE-80 a BE-83)
+
+Consulte [docs/be80-be83-platform-hardening.md](docs/be80-be83-platform-hardening.md) para os procedimentos de carga, backup/restauração, segurança de borda e preflight de migração legada.
+
+- Carga: `performance/k6_search_load.js` (perfil de referência de 500 VUs).
+- Backup cifrado: `scripts/backup_postgres.sh` (pg_dump + age + SHA-256).
+- Restauração isolada: `scripts/restore_verify_postgres.sh`.
+- Pré-validação CSV não destrutiva: `scripts/validate_legacy_csv.py`.
+- Rate limiting Redis e headers de segurança: `app/core/platform_security.py`.
+
+Esses recursos exigem configuração operacional. Não afirmam que carga, restauração, WAF, TLS, KMS ou migração de dados reais já foram homologados.
