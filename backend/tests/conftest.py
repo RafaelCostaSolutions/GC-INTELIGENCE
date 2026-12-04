@@ -18,5 +18,6 @@ from app.db.base import Base  # noqa: E402
 from app.db.session import engine  # noqa: E402
 from app.legacy.infra.sqlalchemy.models import models  # noqa: E402, F401
 from app.modules import models as gc_module_models  # noqa: E402, F401
+from app.modules import operations_models as gc_operations_models  # noqa: E402, F401
 
 Base.metadata.create_all(bind=engine)

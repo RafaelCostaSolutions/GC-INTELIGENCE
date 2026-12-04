@@ -17,27 +17,33 @@ Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, 
 
 ## Multi-tenancy
 
-A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos e tokens. A API usa a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
+A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos, tokens, financeiro, auditoria, relatórios, integrações, equipamentos, manutenções e alertas. A API usa a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
 
-## Observabilidade
+## Observabilidade (BE-06)
 
-Logs JSON e `X-Request-ID`; métricas Prometheus com `METRICS_ENABLED=true` e `METRICS_TOKEN`; health checks de liveness e readiness para PostgreSQL/Redis.
+Logs JSON estruturados, correlação por `X-Request-ID`, métricas HTTP Prometheus e health checks de liveness/readiness para PostgreSQL/Redis. Ative `METRICS_ENABLED=true` e configure `METRICS_TOKEN` (mínimo de 32 caracteres em produção) para expor `/metrics`. Respostas de erro seguem `{code, message}`; detalhes internos e payloads clínicos não são devolvidos ao cliente.
 
-## Upload e assinatura
+## Upload e assinatura (BE-07)
 
-Upload valida o conteúdo real (PDF/PNG/JPEG/texto), tamanho e hash. Storage local é padrão; S3-compatible pode ser ativado com `S3_ENABLED=true` e bucket configurado. Assinatura HMAC-SHA256 é uma assinatura técnica de integridade/atribuição, não ICP-Brasil.
+Upload valida o conteúdo real (PDF/PNG/JPEG/texto), tamanho e hash SHA-256. Storage local é padrão; S3-compatible pode ser ativado com `S3_ENABLED=true` e bucket configurado. Assinatura HMAC-SHA256 é uma assinatura técnica de integridade/atribuição, não uma assinatura ICP-Brasil ou certificado qualificado. O uso em produção deve ser validado juridicamente e integrado ao fluxo de identidade/autorização institucional.
 
-## Testes
+## APIs operacionais
 
-`pytest -v`, `ruff check app tests migrations`, `mypy app`. Testes de RLS devem usar PostgreSQL com role não privilegiada. Nunca use dados reais de pacientes antes da revisão de segurança, privacidade, backups e requisitos regulatórios.
+- **GC-05 Equipamentos:** `GET/POST /api/v1/equipment`, `GET/PATCH /api/v1/equipment/{id}`; patrimônio único por instituição, categoria, fabricante/modelo, localização, criticidade, situação e desativação lógica.
+- **GC-08 Manutenção:** `GET/POST /api/v1/maintenance`, `PATCH /api/v1/maintenance/{id}`; agenda preventiva/corretiva, status, fornecedor, custo e conclusão. O agendamento atual é por ocorrência; recorrência automática e ordens de serviço avançadas ficam para etapa posterior.
+- **GC-09 Alertas:** `GET/POST /api/v1/alerts`, `POST /api/v1/alerts/{id}/acknowledge` e `/resolve`; severidade, origem e ciclo de vida. A API registra e gerencia alertas, mas regras automáticas, notificações WhatsApp/e-mail e escalonamento ainda dependem de integrações e critérios operacionais.
+- **GC-10 Indicadores:** `GET /api/v1/indicators/summary`; consolida equipamentos, manutenções vencidas, alertas abertos/críticos e financeiro pago, sempre no escopo da instituição. São indicadores descritivos, não previsões de IA.
+- As rotas operacionais exigem perfil `admin` ou `gestor` e aplicam isolamento por tenant/RLS.
 
-## GC-03/04/11/12/13/14 — módulos de gestão
+## Outros módulos (GC-03/04/11/12/13/14)
 
 - Auth: access JWT curto, refresh token rotativo/revogável, reset token de uso único e limite de tentativas de login por IP/e-mail via Redis. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` e `FRONTEND_BASE_URL` para entrega real de recuperação de senha. `AUTH_DEBUG` só deve permanecer ativo em desenvolvimento.
 - RBAC: perfis institucionais existentes com permissões padrão e overrides por instituição; administração de usuários e permissões restrita ao perfil `admin`.
 - Financeiro: lançamentos de receita/despesa, status, vencimento, filtros e resumo de valores efetivamente pagos. Não substitui contabilidade/faturamento fiscal.
 - Auditoria: eventos tenant-scoped, captura de alterações ORM sem copiar valores clínicos e trilha append-only no PostgreSQL.
-- Relatórios: jobs de relatórios de auditoria/financeiro com exportação CSV, XLSX e PDF sob demanda.
-- Integrações: webhooks HTTPS assinados com HMAC-SHA256, segredo criptografado com `SECRET_KEY`, outbox e entrega em background. Configure destinos públicos HTTPS; o dispatcher bloqueia IPs privados/locais. Integrações FHIR/HL7/WhatsApp exigem credenciais, endpoints e contratos do provedor antes de serem habilitadas.
+- Relatórios: exportação CSV, XLSX e PDF sob demanda.
+- Integrações: webhooks HTTPS assinados com HMAC-SHA256, segredo criptografado com `SECRET_KEY`, outbox e entrega em background. Integrações FHIR/HL7/WhatsApp exigem credenciais, endpoints e contratos do provedor antes de serem habilitadas.
 
-Após atualizar o código, aplique migrations: `docker compose --profile tools run --rm migrate`. Os módulos novos são protegidos por RLS e usam `hospital_id` como escopo canônico.
+## Testes e migrações
+
+Execute `pytest -v`, `ruff check app tests migrations` e `mypy app`. Testes de RLS devem usar PostgreSQL com role não privilegiada. A migration nova é `0009_equipment_maintenance_alerts`; após atualizar o código, aplique `docker compose --profile tools run --rm migrate`. Nunca use dados reais de pacientes antes da revisão de segurança, privacidade, backups e requisitos regulatórios.
