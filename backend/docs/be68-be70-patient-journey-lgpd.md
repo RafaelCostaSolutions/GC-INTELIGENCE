@@ -36,7 +36,7 @@ O vínculo é tenant-scoped e auditado. A estimativa é declarada pelo gestor; o
 - Solicitações de eliminação exigem revisão jurídica e análise de retenção; não há exclusão automática de prontuários.
 
 Endpoints:
-- `POST/GET /api/v1/privacy/processing-activities`
+- `POST/GET/PATCH /api/v1/privacy/processing-activities`
 - `POST/GET /api/v1/privacy/patients/{patient_id}/consents`
 - `POST /api/v1/privacy/consents/{consent_id}/revoke`
 - `POST/GET /api/v1/privacy/data-subject-requests`
