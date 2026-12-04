@@ -1,7 +1,7 @@
 """Tenant-scoped privacy governance, patient messaging and maintenance impact models."""
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
-    JSON, String, Text, UniqueConstraint, func, true,
+    Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer,
+    JSON, String, UniqueConstraint, func, true,
 )
 from app.db.base import Base
 
