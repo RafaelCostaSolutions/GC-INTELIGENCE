@@ -11,7 +11,7 @@ from app.modules import operations_models as gc_operations_models  # noqa: F401
 from app.modules import clinical_models as gc_clinical_models  # noqa: F401
 from app.modules import lab_models as gc_lab_models  # noqa: F401
 from app.modules import lab_integration_models as gc_lab_integration_models  # noqa: F401
-from app.modules import clinic_lab_extensions_models as gc_clinic_lab_extension_models  # noqa: F401
+from app.modules import clinic_lab_extensions_models as gc_clinic_lab_extension_models  # noqa: F401\nfrom app.modules import privacy_messaging_models as gc_privacy_messaging_models  # noqa: F401
 
 config = context.config
 migration_url = settings.migration_database_url or settings.database_url

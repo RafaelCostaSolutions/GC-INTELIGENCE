@@ -23,6 +23,6 @@ from app.modules import clinical_models as gc_clinical_models  # noqa: E402, F40
 from app.modules import lab_models as gc_lab_models  # noqa: E402, F401
 from app.modules import lab_integration_models as gc_lab_integration_models  # noqa: E402, F401
 from app.modules.consents import models as gc_consent_models  # noqa: E402, F401
-from app.modules import clinic_lab_extensions_models as gc_clinic_lab_extension_models  # noqa: E402, F401
+from app.modules import clinic_lab_extensions_models as gc_clinic_lab_extension_models  # noqa: E402, F401\nfrom app.modules import privacy_messaging_models as gc_privacy_messaging_models  # noqa: E402, F401
 
 Base.metadata.create_all(bind=engine)

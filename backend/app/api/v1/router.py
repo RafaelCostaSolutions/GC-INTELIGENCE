@@ -8,6 +8,7 @@ from app.modules.clinic_lab_extensions import router as clinic_lab_extensions_ro
 from app.modules.lab import router as lab_router
 from app.modules.lab_integrations import router as lab_integrations_router
 from app.modules.intelligence_reporting import router as intelligence_reporting_router
+from app.modules.privacy_messaging import router as privacy_messaging_router
 from app.modules.operations import router as operations_router
 from app.modules.router import router as modules_router
 
@@ -22,3 +23,4 @@ api_router.include_router(clinic_lab_extensions_router)
 api_router.include_router(lab_router)
 api_router.include_router(lab_integrations_router)
 api_router.include_router(intelligence_reporting_router)
+api_router.include_router(privacy_messaging_router)
