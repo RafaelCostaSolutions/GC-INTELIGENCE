@@ -2,12 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/gc-03-14-core-modules, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows, feature/be40-be47-laboratory-core, feature/GC-144-consents-incidents, feature/be32-be60-clinic-lab-extensions]
+    branches: [main]
   pull_request:
-    branches: [main, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows, feature/be40-be47-laboratory-core, feature/GC-144-consents-incidents]
+    branches: [main]
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -130,8 +130,22 @@ jobs:
         working-directory: backend
         run: pip install -r requirements.txt
 
-      - name: Provisionar role de runtime não privilegiada
-        run: psql postgresql://postgres:postgres@localhost:5432/gc_intelligence -v ON_ERROR_STOP=1 -f backend/docker/postgres/init/01-roles.sql
+      - name: Provisionar role de runtime para os testes de RLS
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import psycopg
+
+          bootstrap_sql = Path("docker/postgres/init/01-roles.sql").read_text(encoding="utf-8")
+          with psycopg.connect(
+              "postgresql://postgres:postgres@localhost:5432/gc_intelligence",
+              autocommit=True,
+          ) as connection:
+              # Execute the repository's exact bootstrap script using PostgreSQL's
+              # simple-query protocol so its DO block and grants run as authored.
+              connection.execute(bootstrap_sql, prepare=False)
+          PY
 
       - name: Validar migrations no PostgreSQL
         working-directory: backend
