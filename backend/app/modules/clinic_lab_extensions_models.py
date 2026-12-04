@@ -206,6 +206,7 @@ class InventoryItem(Base):
     minimum_quantity = Column(Numeric(14, 3), nullable=False, server_default="0")
     unit_cost = Column(Numeric(14, 4), nullable=False, server_default="0")
     recalled = Column(Boolean, nullable=False, server_default="false")
+    qc_blocked = Column(Boolean, nullable=False, server_default="false")
     active = Column(Boolean, nullable=False, server_default=true())
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
