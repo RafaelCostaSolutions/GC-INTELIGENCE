@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -453,7 +453,7 @@ def validate_lab_result(result_id: int, request: Request, tenant: int = Depends(
         if row.validated_by == user.id:
             raise ApiError(409, "DUAL_VALIDATION_REQUIRED", "A segunda validação deve ser feita por outro profissional")
     row.status = "released"
-    row.released_at = datetime.now(timezone.utc)
+    row.released_at = datetime.now(UTC)
     row.validated_by = user.id
     row.validated_at = datetime.now(timezone.utc)
     audit(db, tenant, user, request, "lab.result.released", "lab_result", row.id, {"critical": row.critical})
