@@ -1,5 +1,9 @@
 """Authentication business logic."""
 from sqlalchemy.orm import Session
+import logging
+import hashlib
+from redis import Redis
+from app.core.config import settings as app_settings
 
 from app.db.tenant import set_tenant_context
 from app.legacy.auth.rbac import ALL_ROLES, is_valid_role
@@ -10,6 +14,7 @@ from app.legacy.infra.sqlalchemy.models.models import User
 from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.user import UserRepository
 from app.legacy.schema.schemas import TokenResponse, UserOut
+from app.modules.mailer import send_password_reset_email
 
 
 def _issue_tokens(db: Session, user: User) -> TokenResponse:
@@ -41,14 +46,36 @@ def register_user(
     return _issue_tokens(db, user)
 
 
-def login(db: Session, email: str, password: str) -> TokenResponse:
-    user = UserRepository(db).get_by_email(email)
-    if user is None or not verify_password(password, user.password_hash):
-        raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
-    if not user.active:
-        raise ApiError(401, "UNAUTHORIZED", "Usuário inativo")
-    return _issue_tokens(db, user)
+_local_login_attempts: dict[str, tuple[int, float]] = {}
 
+def login(db: Session, email: str, password: str, ip_address: str | None = None) -> TokenResponse:
+    rate_key = "gc:auth:login:" + hashlib.sha256(((ip_address or "unknown") + ":" + email.lower()).encode()).hexdigest()
+    redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+    try:
+        attempts = redis.incr(rate_key)
+        if attempts == 1: redis.expire(rate_key, 900)
+    except Exception:
+        if app_settings.environment == "production":
+            raise ApiError(503, "AUTH_RATE_LIMIT_UNAVAILABLE", "Autenticação temporariamente indisponível")
+        import time
+        count, expires = _local_login_attempts.get(rate_key, (0, time.monotonic() + 900))
+        if expires <= time.monotonic(): count, expires = 0, time.monotonic() + 900
+        attempts = count + 1
+        _local_login_attempts[rate_key] = (attempts, expires)
+    finally:
+        try: redis.close()
+        except Exception: pass
+    if attempts > 10:
+        raise ApiError(429, "RATE_LIMITED", "Muitas tentativas de login. Tente novamente em 15 minutos.")
+    user = UserRepository(db).get_by_email(email)
+    if user is None or not verify_password(password, user.password_hash) or not user.active:
+        raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
+    try:
+        redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+        redis.delete(rate_key); redis.close()
+    except Exception:
+        _local_login_attempts.pop(rate_key, None)
+    return _issue_tokens(db, user)
 
 def refresh(db: Session, raw_refresh: str) -> TokenResponse:
     repo = UserRepository(db)
@@ -80,6 +107,10 @@ def forgot_password(db: Session, email: str) -> dict:
     set_tenant_context(db, user.hospital_id)
     raw = new_opaque_token()
     repo.store_reset_token(user.id, user.hospital_id, raw)
+    try:
+        send_password_reset_email(user.email, raw)
+    except Exception as exc:
+        logging.getLogger("gc.auth").warning("Password recovery email delivery unavailable", extra={"error_type": type(exc).__name__})
     return {"message": message, "reset_token": raw if settings.auth_debug else None}
 
 

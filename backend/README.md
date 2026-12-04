@@ -30,3 +30,14 @@ Upload valida o conteúdo real (PDF/PNG/JPEG/texto), tamanho e hash. Storage loc
 ## Testes
 
 `pytest -v`, `ruff check app tests migrations`, `mypy app`. Testes de RLS devem usar PostgreSQL com role não privilegiada. Nunca use dados reais de pacientes antes da revisão de segurança, privacidade, backups e requisitos regulatórios.
+
+## GC-03/04/11/12/13/14 — módulos de gestão
+
+- Auth: access JWT curto, refresh token rotativo/revogável, reset token de uso único e limite de tentativas de login por IP/e-mail via Redis. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` e `FRONTEND_BASE_URL` para entrega real de recuperação de senha. `AUTH_DEBUG` só deve permanecer ativo em desenvolvimento.
+- RBAC: perfis institucionais existentes com permissões padrão e overrides por instituição; administração de usuários e permissões restrita ao perfil `admin`.
+- Financeiro: lançamentos de receita/despesa, status, vencimento, filtros e resumo de valores efetivamente pagos. Não substitui contabilidade/faturamento fiscal.
+- Auditoria: eventos tenant-scoped, captura de alterações ORM sem copiar valores clínicos e trilha append-only no PostgreSQL.
+- Relatórios: jobs de relatórios de auditoria/financeiro com exportação CSV, XLSX e PDF sob demanda.
+- Integrações: webhooks HTTPS assinados com HMAC-SHA256, segredo criptografado com `SECRET_KEY`, outbox e entrega em background. Configure destinos públicos HTTPS; o dispatcher bloqueia IPs privados/locais. Integrações FHIR/HL7/WhatsApp exigem credenciais, endpoints e contratos do provedor antes de serem habilitadas.
+
+Após atualizar o código, aplique migrations: `docker compose --profile tools run --rm migrate`. Os módulos novos são protegidos por RLS e usam `hospital_id` como escopo canônico.

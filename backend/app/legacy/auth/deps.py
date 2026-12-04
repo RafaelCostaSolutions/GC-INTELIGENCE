@@ -1,7 +1,7 @@
 """FastAPI dependencies for authentication and multi-tenant scope (GC-5)."""
 from typing import Optional
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,8 @@ def _user_from_credentials(
     user = UserRepository(db).get_by_id(user_id)
     if user is None or not user.active:
         return None
+    db.info["actor_user_id"] = user.id
+    db.info["hospital_id"] = user.hospital_id
     return user
 
 
@@ -42,6 +44,7 @@ def get_current_user_optional(
 
 
 def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
@@ -50,6 +53,9 @@ def get_current_user(
     user = _user_from_credentials(credentials, db)
     if user is None:
         raise ApiError(401, "UNAUTHORIZED", "Token de acesso inválido ou expirado")
+    db.info["request_id"] = request.headers.get("X-Request-ID")
+    db.info["ip_address"] = request.client.host if request.client else None
+    db.info["user_agent"] = request.headers.get("user-agent", "")[:300]
     return user
 
 
