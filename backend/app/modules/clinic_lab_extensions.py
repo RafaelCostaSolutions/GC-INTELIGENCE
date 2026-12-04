@@ -11,9 +11,9 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -407,6 +407,19 @@ def inpatient_results(unit: str | None = None, bed: str | None = None, tenant: i
     return [{"result_id": r.id, "patient_id": r.patient_id, "analyte": r.analyte, "value": r.value, "critical": r.critical, "status": r.status, "bed": l.bed, "unit": l.unit} for r, l in q.order_by(LabResultRecord.created_at.desc()).all()]
 
 
+@router.get("/lab/results/{result_id}/history")
+def compare_lab_result_history(result_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB))):
+    current = lab_result(db, tenant, result_id)
+    rows = db.query(LabResultRecord).filter(
+        LabResultRecord.hospital_id == tenant,
+        LabResultRecord.patient_id == current.patient_id,
+        LabResultRecord.exam_id == current.exam_id,
+        LabResultRecord.id != current.id,
+        LabResultRecord.status == "released",
+    ).order_by(LabResultRecord.released_at.desc()).limit(20).all()
+    return {"current": current, "history": rows, "comparison": "historical_values_only", "clinical_interpretation": False}
+
+
 @router.post("/lab/results/{result_id}/validate")
 def validate_lab_result(result_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS, Role.MEDICO.value, Role.TECNICO_LAB.value))):
     row = lab_result(db, tenant, result_id)
@@ -471,6 +484,8 @@ def record_quality_control(body: QualityControlIn, request: Request, tenant: int
         raise ApiError(422, "INVALID_REFERENCE_RANGE", "Limite superior menor que o inferior")
     passed = body.lower_limit <= body.measured_value <= body.upper_limit
     row = QualityControlRun(hospital_id=tenant, performed_by=user.id, outcome="pass" if passed else "fail", blocked=not passed, **body.model_dump())
+    if not passed:
+        db.query(InventoryItem).filter_by(hospital_id=tenant, lot=body.reagent_lot).update({"qc_blocked": True}, synchronize_session=False)
     return save(db, row, tenant, user, request, "lab.qc.recorded", "quality_control_run", {"reagent_lot": body.reagent_lot, "outcome": row.outcome})
 
 
@@ -480,7 +495,9 @@ def review_quality_control(control_id: int, release_lot: bool, request: Request,
     if row is None:
         raise not_found("Controle de qualidade")
     if row.outcome == "fail" and release_lot:
-        raise ApiError(409, "FAILED_QC_CANNOT_RELEASE", "Controle reprovado não pode liberar o lote")
+        raise ApiError(409, "FAILED_QC_CANNOT_RELEASE", "Controle reprovado não pode liberar o lote; registre controle aprovado após ação corretiva")
+    if row.outcome == "pass" and release_lot:
+        db.query(InventoryItem).filter_by(hospital_id=tenant, lot=row.reagent_lot).update({"qc_blocked": False}, synchronize_session=False)
     row.reviewed_by = user.id
     row.blocked = not release_lot
     audit(db, tenant, user, request, "lab.qc.reviewed", "quality_control_run", row.id, {"blocked": row.blocked})
@@ -511,7 +528,7 @@ def list_inventory_items(low_stock: bool = False, tenant: int = Depends(current_
 @router.post("/inventory/movements", status_code=201)
 def create_inventory_movement(body: MovementIn, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS, Role.TECNICO_LAB.value))):
     stock = item(db, tenant, body.item_id)
-    if stock.recalled or (stock.expires_at and stock.expires_at < date.today()):
+    if stock.recalled or stock.qc_blocked or (stock.expires_at and stock.expires_at < date.today()):
         raise ApiError(409, "LOT_BLOCKED", "Lote vencido ou em recall não pode ser movimentado")
     if body.movement_type in ("out", "loss") and stock.quantity < body.quantity:
         raise ApiError(409, "INSUFFICIENT_STOCK", "Saldo insuficiente")
@@ -604,6 +621,28 @@ def create_receivable(body: ReceivableIn, request: Request, tenant: int = Depend
     if body.patient_id:
         patient(db, tenant, body.patient_id)
     return save(db, ClinicReceivable(hospital_id=tenant, created_by=user.id, **body.model_dump()), tenant, user, request, "finance.clinic.receivable.created", "clinic_receivable", {"reference": body.reference, "amount": str(body.amount)})
+
+
+@router.get("/finance/clinic/claims")
+def list_claims(status: str | None = None, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    q = db.query(ClinicClaim).filter_by(hospital_id=tenant)
+    if status:
+        q = q.filter_by(status=status)
+    return q.order_by(ClinicClaim.submitted_at.desc()).all()
+
+
+@router.post("/finance/clinic/claims/{claim_id}/appeal")
+def appeal_claim(claim_id: int, appeal_status: Literal["pending", "in_progress", "accepted", "rejected"], request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS))):
+    row = db.query(ClinicClaim).filter_by(id=claim_id, hospital_id=tenant).first()
+    if row is None:
+        raise not_found("Glosa")
+    if row.status != "denied":
+        raise ApiError(409, "INVALID_STATE", "Somente glosas podem receber recurso")
+    row.appeal_status = appeal_status
+    audit(db, tenant, user, request, "finance.clinic.claim.appeal_updated", "clinic_claim", row.id, {"appeal_status": appeal_status})
+    db.commit()
+    db.refresh(row)
+    return row
 
 
 @router.get("/finance/clinic/receivables")
