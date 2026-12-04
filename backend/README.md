@@ -72,3 +72,8 @@ Consulte [docs/be80-be83-platform-hardening.md](docs/be80-be83-platform-hardenin
 - Rate limiting Redis e headers de segurança: `app/core/platform_security.py`.
 
 Esses recursos exigem configuração operacional. Não afirmam que carga, restauração, WAF, TLS, KMS ou migração de dados reais já foram homologados.
+
+
+## Inteligência e relatórios (BE-61 a BE-67)
+
+Consulte [docs/be61-be67-intelligence-reporting.md](docs/be61-be67-intelligence-reporting.md) para contratos, fórmula do indicador de eficiência, limitações dos baselines e endpoints de IA/relatórios.
