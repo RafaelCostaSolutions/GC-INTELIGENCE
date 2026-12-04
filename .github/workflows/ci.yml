@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/gc-03-14-core-modules, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows, feature/be40-be47-laboratory-core]
+    branches: [main, feature/gc-03-14-core-modules, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows, feature/be40-be47-laboratory-core, feature/GC-144-consents-incidents, feature/be32-be60-clinic-lab-extensions]
   pull_request:
-    branches: [main, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows]
+    branches: [main, feature/be06-be07-gc05-gc08-gc09-gc10-gc15, feature/be10-be14-clinical-workflows, feature/be40-be47-laboratory-core, feature/GC-144-consents-incidents]
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
