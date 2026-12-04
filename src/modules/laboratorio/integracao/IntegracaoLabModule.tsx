@@ -6,6 +6,8 @@ import { api } from "../../../services/api";
 import { type Patient } from "../../../types/clinica";
 import { type BedsideRec, type DelayRec, type LabTicket, type ReagentOut } from "./tipos";
 
+type OriginOrder = { id: string; patientName: string; exam: string; origin: "Consulta" | "Retorno" | "Clínica"; status: string; date: string };
+
 export function IntegracaoLabModule({ patients, onNotice, onGoTab }: { patients: Patient[]; onNotice: (m: string) => void; onGoTab: (t: string) => void }) {
   const [tab, setTab] = useState("Chamados de manutenção");
   const [tickets, setTickets] = useState<LabTicket[]>([
@@ -37,9 +39,9 @@ export function IntegracaoLabModule({ patients, onNotice, onGoTab }: { patients:
   async function registerBedside() { const p = patients.find(x => x.id === bedForm.patientId) || patients[0]; if (!p) { onNotice("Selecione um paciente internado."); return; } if (!bedForm.result.trim()) { onNotice("Informe o resultado obtido no leito."); return; } const rec: BedsideRec = { id: `bs-${Date.now()}`, patientName: p.name, unit: bedForm.unit, bed: bedForm.bed.trim() || "Leito —", exam: bedForm.exam, result: bedForm.result.trim(), createdAt: new Date().toLocaleString("pt-BR") }; setBedside(prev => [rec, ...prev]); setBedForm(prev => ({ ...prev, result: "" })); try { await api("records.create", { collection: "gottcured_lab_integracao", value: { kind: "bedside", bedside: rec, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-integ-bed-${rec.id}` }); onNotice(`Resultado no leito registrado: ${rec.exam} — ${rec.result} · ${rec.patientName} · ${rec.unit} — ${rec.bed}.`); } catch { onNotice(`Resultado no leito registrado nesta sessão para ${rec.patientName}.`); } }
   async function prioritizeDelay(d: DelayRec) { setDelays(prev => prev.map(x => x.id === d.id ? { ...x, prioritized: true } : x)); try { await api("records.create", { collection: "gottcured_lab_integracao", value: { kind: "priorizado", delayId: d.id, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-integ-prio-${d.id}` }); } catch { } onNotice(`${d.exam} de ${d.patientName} priorizado — entra no início da fila de análise.`); }
   async function darBaixa() { const qty = Number(String(baixaForm.qty).replace(",", ".")); const unit = Number(String(baixaForm.unitCost).replace(",", ".")); if (!qty || qty <= 0 || !unit || unit <= 0) { onNotice("Informe quantidade e custo unitário maiores que zero."); return; } const total = Math.round(qty * unit * 100) / 100; const rec: ReagentOut = { id: `bx-${Date.now()}`, reagent: baixaForm.reagent, exam: baixaForm.exam, qty, unitCost: unit, total, createdAt: new Date().toLocaleString("pt-BR") }; setBaixas(prev => [rec, ...prev]); try { await api("records.create", { collection: "gottcured_lab_integracao", value: { kind: "baixa", baixa: rec, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-integ-baixa-${rec.id}` }); onNotice(`Baixa registrada: ${rec.reagent} — ${money(rec.total)}. Custo lançado automaticamente no Financeiro do Laboratório (custo por exame).`); } catch { onNotice(`Baixa registrada nesta sessão: ${money(total)}. A sincronização com o Financeiro será tentada novamente.`); } }
-  const originOrders = useMemo(() => {
-    const derived = patients.flatMap(p => (p.orders || []).map(o => ({ id: o.id, patientName: p.name, exam: o.name, origin: "Consulta" as const, status: o.status, date: o.date })));
-    const retorno: typeof derived = [
+  const originOrders = useMemo<OriginOrder[]>(() => {
+    const derived: OriginOrder[] = patients.flatMap(p => (p.orders || []).map(o => ({ id: o.id, patientName: p.name, exam: o.name, origin: "Consulta" as const, status: o.status, date: o.date })));
+    const retorno: OriginOrder[] = [
       { id: "ret-1", patientName: "Fernanda Lima Almeida", exam: "Hemograma completo", origin: "Retorno", status: "Solicitado", date: "10/06/2026" },
       { id: "ret-2", patientName: "Carlos Eduardo Oliveira", exam: "Colesterol total e frações", origin: "Retorno", status: "Solicitado", date: "09/06/2026" },
       { id: "ret-3", patientName: "Maria Aparecida Silva", exam: "Glicemia em jejum", origin: "Retorno", status: "Resultado disponível", date: "10/06/2026" },
