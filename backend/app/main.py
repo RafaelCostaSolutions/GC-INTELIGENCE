@@ -3,7 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.core.observability import instrument_app\nfrom app.core.platform_security import EdgeSecurityMiddleware
+from app.core.observability import instrument_app
+from app.core.platform_security import EdgeSecurityMiddleware
 from app.legacy.errors import register_error_handlers
 from app.legacy.logs import setup_logging
 
