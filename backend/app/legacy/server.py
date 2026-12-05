@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -40,16 +40,43 @@ from app.legacy.schema.schemas import (
 from app.legacy.services import storage
 
 router = APIRouter()
+REFRESH_COOKIE = "gc_refresh_token"
+
+
+def _set_refresh_cookie(response: Response, token: str) -> None:
+    from app.core.config import settings as app_settings
+
+    response.set_cookie(
+        key=REFRESH_COOKIE,
+        value=token,
+        httponly=True,
+        secure=app_settings.environment in {"staging", "production"},
+        samesite="lax",
+        path=f"{app_settings.api_v1_prefix}/auth",
+        max_age=app_settings.refresh_token_expire_days * 24 * 60 * 60,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    from app.core.config import settings as app_settings
+
+    response.delete_cookie(
+        key=REFRESH_COOKIE,
+        path=f"{app_settings.api_v1_prefix}/auth",
+        httponly=True,
+        secure=app_settings.environment in {"staging", "production"},
+        samesite="lax",
+    )
 
 
 # ---------- AUTH (GC-3) ----------
 
 @router.post("/auth/register", status_code=201, response_model=TokenResponse)
-def register(body: RegisterRequest, db: Session = Depends(get_db)):
+def register(body: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     from app.core.config import settings as app_settings
     if app_settings.environment == "production" or not app_settings.auth_allow_public_registration:
         raise ApiError(403, "FORBIDDEN", "Cadastro público desabilitado")
-    return auth_service.register_user(
+    tokens = auth_service.register_user(
         db,
         hospital_id=body.hospital_id,
         name=body.name,
@@ -57,21 +84,39 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         password=body.password,
         role=body.role,
     )
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-def login(body: LoginRequest, db: Session = Depends(get_db)):
-    return auth_service.login(db, body.email, body.password)
+def login(body: LoginRequest, response: Response, db: Session = Depends(get_db)):
+    tokens = auth_service.login(db, body.email, body.password)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
-def refresh_token(body: RefreshRequest, db: Session = Depends(get_db)):
-    return auth_service.refresh(db, body.refresh_token)
+def refresh_token(
+    response: Response,
+    refresh_token: Optional[str] = Cookie(default=None, alias=REFRESH_COOKIE),
+    db: Session = Depends(get_db),
+):
+    if not refresh_token:
+        raise ApiError(401, "UNAUTHORIZED", "Refresh token ausente")
+    tokens = auth_service.refresh(db, refresh_token)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
 @router.post("/auth/logout")
-def logout(body: RefreshRequest, db: Session = Depends(get_db)):
-    auth_service.logout(db, body.refresh_token)
+def logout(
+    response: Response,
+    refresh_token: Optional[str] = Cookie(default=None, alias=REFRESH_COOKIE),
+    db: Session = Depends(get_db),
+):
+    if refresh_token:
+        auth_service.logout(db, refresh_token)
+    _clear_refresh_cookie(response)
     return {"message": "Sessão encerrada"}
 
 
