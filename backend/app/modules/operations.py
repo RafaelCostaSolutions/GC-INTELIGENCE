@@ -1,6 +1,6 @@
 # mypy: disable-error-code="assignment, arg-type, attr-defined, call-overload, no-untyped-def, var-annotated"
 """GC-05/08/09/10 tenant-scoped operations APIs."""
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -197,10 +197,23 @@ def update_maintenance(
     if row is None:
         raise not_found("Manutenção")
     changes = body.model_dump(exclude_unset=True)
+    previous_status = row.status
+    requested_status = changes.get("status", previous_status)
+    allowed_transitions = {
+        "scheduled": {"scheduled", "in_progress", "completed", "cancelled"},
+        "in_progress": {"in_progress", "completed", "cancelled"},
+        "completed": {"completed"},
+        "cancelled": {"cancelled"},
+    }
+    if requested_status not in allowed_transitions[previous_status]:
+        raise ApiError(409, "INVALID_STATE_TRANSITION", "Transição de manutenção não permitida")
     for key, value in changes.items():
         setattr(row, key, value)
-    if row.status == "completed" and row.completed_at is None:
-        row.completed_at = datetime.now(UTC)
+    if row.status == "completed":
+        if previous_status != "completed" or row.completed_at is None:
+            row.completed_at = datetime.now(UTC)
+    else:
+        row.completed_at = None
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="maintenance.updated",
                  resource_type="preventive_maintenance", resource_id=row.id,
                  after_data={"changed_fields": sorted(body.model_fields_set), "status": row.status},
@@ -248,11 +261,16 @@ def acknowledge_alert(
     alert_id: int, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS)),
 ):
-    row = db.query(OperationalAlert).filter_by(id=alert_id, hospital_id=tenant).first()
+    row = (
+        db.query(OperationalAlert)
+        .filter_by(id=alert_id, hospital_id=tenant)
+        .with_for_update()
+        .first()
+    )
     if row is None:
         raise not_found("Alerta")
-    if row.status == "resolved":
-        raise ApiError(409, "CONFLICT", "Alerta já foi resolvido")
+    if row.status != "open":
+        raise ApiError(409, "INVALID_STATE_TRANSITION", "Somente alertas abertos podem ser reconhecidos")
     row.status = "acknowledged"
     row.acknowledged_by = user.id
     row.acknowledged_at = datetime.now(UTC)
@@ -268,9 +286,16 @@ def resolve_alert(
     alert_id: int, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*MANAGERS)),
 ):
-    row = db.query(OperationalAlert).filter_by(id=alert_id, hospital_id=tenant).first()
+    row = (
+        db.query(OperationalAlert)
+        .filter_by(id=alert_id, hospital_id=tenant)
+        .with_for_update()
+        .first()
+    )
     if row is None:
         raise not_found("Alerta")
+    if row.status == "resolved":
+        raise ApiError(409, "INVALID_STATE_TRANSITION", "Alerta já foi resolvido")
     row.status = "resolved"
     row.resolved_at = datetime.now(UTC)
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="alert.resolved",
@@ -314,12 +339,16 @@ def indicators_summary(
         OperationalAlert.severity == "critical",
     ).scalar() or 0
     finance_query = db.query(FinanceTransaction).filter(
-        FinanceTransaction.hospital_id == tenant, FinanceTransaction.status == "paid"
+        FinanceTransaction.hospital_id == tenant,
+        FinanceTransaction.status == "paid",
+        FinanceTransaction.paid_at.is_not(None),
     )
     if date_from:
-        finance_query = finance_query.filter(FinanceTransaction.due_date >= date_from)
+        period_start = datetime.combine(date_from, time.min, tzinfo=UTC)
+        finance_query = finance_query.filter(FinanceTransaction.paid_at >= period_start)
     if date_to:
-        finance_query = finance_query.filter(FinanceTransaction.due_date <= date_to)
+        period_end_exclusive = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=UTC)
+        finance_query = finance_query.filter(FinanceTransaction.paid_at < period_end_exclusive)
     finance_rows = finance_query.all()
     revenue = sum((item.amount for item in finance_rows if item.kind == "income"), Decimal("0"))
     expenses = sum((item.amount for item in finance_rows if item.kind == "expense"), Decimal("0"))
