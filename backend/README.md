@@ -21,7 +21,7 @@ O worker consulta a outbox por instituição em rodízio, reivindica um evento p
 
 ## Multi-tenancy
 
-A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos e tokens. A API e o worker usam a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
+A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos, tokens e as novas tabelas operacionais de equipamentos, manutenções e alertas. A API e o worker usam a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
 
 ## Observabilidade
 
@@ -30,6 +30,14 @@ Logs JSON e `X-Request-ID`; métricas Prometheus com `METRICS_ENABLED=true` e `M
 ## Upload e assinatura
 
 Upload valida o conteúdo real (PDF/PNG/JPEG/texto), tamanho e hash. Storage local é padrão; S3-compatible pode ser ativado com `S3_ENABLED=true` e bucket configurado. Assinatura HMAC-SHA256 é uma assinatura técnica de integridade/atribuição, não ICP-Brasil.
+
+## APIs operacionais
+
+- **GC-05 Equipamentos:** `GET/POST /api/v1/equipment`, `GET/PATCH /api/v1/equipment/{id}`; patrimônio único por instituição, categoria, fabricante/modelo, localização, criticidade, situação e desativação lógica.
+- **GC-08 Manutenção:** `GET/POST /api/v1/maintenance`, `PATCH /api/v1/maintenance/{id}`; agenda preventiva/corretiva, status, fornecedor, custo e conclusão. O agendamento atual é por ocorrência; recorrência automática e ordens de serviço avançadas ficam para etapa posterior.
+- **GC-09 Alertas:** `GET/POST /api/v1/alerts`, `POST /api/v1/alerts/{id}/acknowledge` e `/resolve`; severidade, origem e ciclo de vida. A API registra e gerencia alertas, mas regras automáticas, notificações WhatsApp/e-mail e escalonamento ainda dependem de integrações e critérios operacionais.
+- **GC-10 Indicadores:** `GET /api/v1/indicators/summary`; consolida equipamentos, manutenções vencidas, alertas abertos/críticos e financeiro pago, sempre no escopo da instituição. São indicadores descritivos, não previsões de IA.
+- As rotas operacionais exigem perfil `admin` ou `gestor` e aplicam isolamento por tenant/RLS.
 
 ## Testes
 
