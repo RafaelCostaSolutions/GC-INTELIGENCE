@@ -50,8 +50,8 @@ def process_due_events(batch_size: int = BATCH_SIZE) -> int:
             )
             claimed = []
             for row in rows:
-                setattr(row, "status", "processing")
-                setattr(row, "next_attempt_at", now + timedelta(minutes=LEASE_MINUTES))
+                row.status = "processing"  # type: ignore[assignment]
+                row.next_attempt_at = now + timedelta(minutes=LEASE_MINUTES)  # type: ignore[assignment]
                 claimed.append(cast(int, row.id))
             db.commit()
         except Exception:
