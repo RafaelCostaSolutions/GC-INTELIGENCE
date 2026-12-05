@@ -141,6 +141,4 @@ def reset_password(db: Session, raw_token: str, new_password: str) -> None:
     user = repo.get_by_id(row.user_id)
     if user is None or user.hospital_id != row.hospital_id:
         raise ApiError(400, "BAD_REQUEST", "Token de recuperação inválido ou expirado")
-    repo.set_password(user, new_password)
-    repo.mark_reset_used(row)
-    repo.revoke_all_refresh_for_user(user.id)
+    repo.complete_password_reset(user, row, new_password)
