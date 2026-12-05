@@ -129,7 +129,7 @@ def forgot_password(db: Session, email: str) -> dict:
         send_password_reset_email(user.email, raw)
     except Exception as exc:
         logging.getLogger("gc.auth").warning("Password recovery email delivery unavailable", extra={"error_type": type(exc).__name__})
-    return {"message": message, "reset_token": raw if settings.auth_debug else None}
+    return {"message": message, "reset_token": raw if settings.auth_debug and app_settings.environment != "production" else None}
 
 
 def reset_password(db: Session, raw_token: str, new_password: str) -> None:
