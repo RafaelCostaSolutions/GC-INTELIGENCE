@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar } from "recharts";
 import { money, norm } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { GESTOR_SUGS } from "./dados";
 import { type GestorSug } from "./tipos";
 import { gestorScore } from "./utils";
@@ -26,8 +26,8 @@ export function SugestoesGestorLaboratorioPanel({ prompt, onNotice }: { prompt: 
   const inputCls = "w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm outline-none";
   const labelCls = "block text-sm font-bold";
   useEffect(() => { setShowAll(false); }, [prompt]);
-  useEffect(() => { let alive = true; (async () => { try { const d: any = await api("records.list", { collection: "gottcured_lab_sugestoes_gestor" }); if (!alive || !d?.records?.length) return; const ap = new Set<string>(); const ig = new Set<string>(); const sims: any[] = []; for (const r of d.records) { const v = r.value || {}; if (v.sugestaoId && v.status === "applied") ap.add(v.sugestaoId); if (v.sugestaoId && v.status === "ignored") ig.add(v.sugestaoId); if (v.kind === "simulacao") sims.push({ id: String(r.id), scenario: v.scenario, volume: v.volume, valor: v.valor, receita: v.receita, custo: v.custo, margem: v.margem }); } if (ap.size) setApplied(ap); if (ig.size) setIgnored(ig); if (sims.length) setSavedSims(sims); } catch { } })(); return () => { alive = false; }; }, []);
-  async function persistGestor(sugestaoId: string, status: string) { try { await api("records.create", { collection: "gottcured_lab_sugestoes_gestor", value: { sugestaoId, status, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-gestor-${sugestaoId}-${status}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }); } catch { } }
+  useEffect(() => { let alive = true; (async () => { try { const d: any = await demoOnly("records.list", { collection: "gottcured_lab_sugestoes_gestor" }); if (!alive || !d?.records?.length) return; const ap = new Set<string>(); const ig = new Set<string>(); const sims: any[] = []; for (const r of d.records) { const v = r.value || {}; if (v.sugestaoId && v.status === "applied") ap.add(v.sugestaoId); if (v.sugestaoId && v.status === "ignored") ig.add(v.sugestaoId); if (v.kind === "simulacao") sims.push({ id: String(r.id), scenario: v.scenario, volume: v.volume, valor: v.valor, receita: v.receita, custo: v.custo, margem: v.margem }); } if (ap.size) setApplied(ap); if (ig.size) setIgnored(ig); if (sims.length) setSavedSims(sims); } catch { } })(); return () => { alive = false; }; }, []);
+  async function persistGestor(sugestaoId: string, status: string) { try { await demoOnly("records.create", { collection: "gottcured_lab_sugestoes_gestor", value: { sugestaoId, status, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-gestor-${sugestaoId}-${status}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }); } catch { } }
   const promptNorm = norm(prompt || "");
   const tokens = promptNorm.split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !["para", "qual", "como", "quando", "onde", "sera", "tem", "ter", "uma", "uns", "umas", "dos", "das", "com", "que", "pra", "por", "isso", "esta", "esse", "essa", "meu", "minha", "sobre", "ainda", "mais", "muito", "vai", "fazer", "pode", "poder"].includes(t));
   const hasPrompt = tokens.length > 0;
@@ -49,7 +49,7 @@ export function SugestoesGestorLaboratorioPanel({ prompt, onNotice }: { prompt: 
     if (simVolume <= 0 || simValor <= 0) { onNotice("Informe volume por mês e valor médio maiores que zero para simular."); return; }
     setSavingSim(true);
     try {
-      const created: any = await api("records.create", { collection: "gottcured_lab_sugestoes_gestor", value: { kind: "simulacao", sugestaoId: "gestor-simulacao", scenario: simScenario, volume: simVolume, valor: simValor, receita: simReceita, custo: simCusto, margem: simMargem, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-gestor-sim-${Date.now()}` });
+      const created: any = await demoOnly("records.create", { collection: "gottcured_lab_sugestoes_gestor", value: { kind: "simulacao", sugestaoId: "gestor-simulacao", scenario: simScenario, volume: simVolume, valor: simValor, receita: simReceita, custo: simCusto, margem: simMargem, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-gestor-sim-${Date.now()}` });
       setSavedSims(prev => [{ id: String(created?.id || `sim-${Date.now()}`), scenario: simScenario, volume: simVolume, valor: simValor, receita: simReceita, custo: simCusto, margem: simMargem }, ...prev]);
       setApplied(prev => new Set(prev).add("gestor-simulacao"));
       onNotice(`Simulação salva: ${simScenario} — receita ${money(simReceita)}, custo ${money(simCusto)}, margem ${money(simMargem)} (${simPct}%).`);
