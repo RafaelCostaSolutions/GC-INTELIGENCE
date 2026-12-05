@@ -20,6 +20,7 @@ from app.legacy.auth.rbac import Permission, require_permission, require_roles, 
 from app.legacy.auth.security import hash_password
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
+from app.legacy.infra.sqlalchemy.repositories.user import UserRepository
 from app.legacy.schema.schemas import UserOut
 from app.modules.audit import record_audit
 from app.modules.delivery import encrypt_webhook_secret
@@ -226,7 +227,7 @@ def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(c
     if body.role == Role.ADMIN.value and user.role != Role.ADMIN.value:
         raise ApiError(403, "FORBIDDEN", "Somente administradores podem atribuir o perfil admin")
     email = body.email.strip().lower()
-    if db.query(User).filter_by(email=email).first():
+    if UserRepository(db).get_by_email(email) is not None:
         raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
     row = User(hospital_id=tenant, name=body.name.strip(), email=email, password_hash=hash_password(body.password), role=body.role, active=True)
     db.add(row)
