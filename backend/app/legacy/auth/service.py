@@ -15,6 +15,20 @@ from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.user import UserRepository
 from app.legacy.schema.schemas import TokenResponse, UserOut
 from app.modules.mailer import send_password_reset_email
+from app.modules.audit import record_audit
+
+_LOGIN_RATE_LIMIT_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return count
+"""
+
+
+def _increment_login_attempt(redis: Redis, key: str, ttl_seconds: int = 900) -> int:
+    """Atomically increment attempts and set the first-hit TTL in one Redis operation."""
+    return int(redis.eval(_LOGIN_RATE_LIMIT_SCRIPT, 1, key, ttl_seconds))
 
 
 def _issue_tokens(db: Session, user: User) -> TokenResponse:
@@ -40,31 +54,40 @@ def register_user(
     if repo.get_by_email(email) is not None:
         raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
     set_tenant_context(db, hospital_id)
-    user = repo.create(
-        hospital_id=hospital_id, name=name, email=email, password=password, role=role,
+    user = repo.create(hospital_id=hospital_id, name=name, email=email, password=password, role=role)
+    record_audit(
+        db, hospital_id=hospital_id, actor_user_id=None, action="user.registered",
+        resource_type="user", resource_id=user.id,
+        after_data={"role": user.role, "active": user.active},
     )
+    db.commit()
     return _issue_tokens(db, user)
 
 
 _local_login_attempts: dict[str, tuple[int, float]] = {}
 
+
 def login(db: Session, email: str, password: str, ip_address: str | None = None) -> TokenResponse:
     rate_key = "gc:auth:login:" + hashlib.sha256(((ip_address or "unknown") + ":" + email.lower()).encode()).hexdigest()
-    redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+    redis = None
     try:
-        attempts = redis.incr(rate_key)
-        if attempts == 1: redis.expire(rate_key, 900)
+        redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+        attempts = _increment_login_attempt(redis, rate_key, 900)
     except Exception:
         if app_settings.environment == "production":
             raise ApiError(503, "AUTH_RATE_LIMIT_UNAVAILABLE", "Autenticação temporariamente indisponível")
         import time
         count, expires = _local_login_attempts.get(rate_key, (0, time.monotonic() + 900))
-        if expires <= time.monotonic(): count, expires = 0, time.monotonic() + 900
+        if expires <= time.monotonic():
+            count, expires = 0, time.monotonic() + 900
         attempts = count + 1
         _local_login_attempts[rate_key] = (attempts, expires)
     finally:
-        try: redis.close()
-        except Exception: pass
+        try:
+            if redis is not None:
+                redis.close()
+        except Exception:
+            pass
     if attempts > 10:
         raise ApiError(429, "RATE_LIMITED", "Muitas tentativas de login. Tente novamente em 15 minutos.")
     user = UserRepository(db).get_by_email(email)
@@ -72,10 +95,12 @@ def login(db: Session, email: str, password: str, ip_address: str | None = None)
         raise ApiError(401, "UNAUTHORIZED", "E-mail ou senha inválidos")
     try:
         redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
-        redis.delete(rate_key); redis.close()
+        redis.delete(rate_key)
+        redis.close()
     except Exception:
         _local_login_attempts.pop(rate_key, None)
     return _issue_tokens(db, user)
+
 
 def refresh(db: Session, raw_refresh: str) -> TokenResponse:
     repo = UserRepository(db)
@@ -111,7 +136,7 @@ def forgot_password(db: Session, email: str) -> dict:
         send_password_reset_email(user.email, raw)
     except Exception as exc:
         logging.getLogger("gc.auth").warning("Password recovery email delivery unavailable", extra={"error_type": type(exc).__name__})
-    return {"message": message, "reset_token": raw if settings.auth_debug else None}
+    return {"message": message, "reset_token": raw if settings.auth_debug and app_settings.environment != "production" else None}
 
 
 def reset_password(db: Session, raw_token: str, new_password: str) -> None:
@@ -123,6 +148,10 @@ def reset_password(db: Session, raw_token: str, new_password: str) -> None:
     user = repo.get_by_id(row.user_id)
     if user is None or user.hospital_id != row.hospital_id:
         raise ApiError(400, "BAD_REQUEST", "Token de recuperação inválido ou expirado")
-    repo.set_password(user, new_password)
-    repo.mark_reset_used(row)
-    repo.revoke_all_refresh_for_user(user.id)
+    repo.complete_password_reset(user, row, new_password)
+    record_audit(
+        db, hospital_id=user.hospital_id, actor_user_id=user.id,
+        action="auth.password_reset", resource_type="user", resource_id=user.id,
+        after_data={"password_changed": True, "sessions_revoked": True},
+    )
+    db.commit()

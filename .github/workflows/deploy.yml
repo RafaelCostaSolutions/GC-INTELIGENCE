@@ -13,8 +13,9 @@ jobs:
   deploy:
     name: Deploy
     runs-on: ubuntu-latest
-    # Só roda se os secrets do Vercel estiverem configurados
-    if: ${{ secrets.VERCEL_TOKEN != '' }}
+    # Habilite explicitamente quando houver projeto Vercel configurado.
+    # Sem a variável, o deploy é ignorado (ambiente ainda não provisionado).
+    if: ${{ vars.VERCEL_ENABLED == 'true' }}
 
     steps:
       - name: Checkout
