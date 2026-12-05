@@ -168,7 +168,7 @@ def test_jwt_scopes_hospital_on_patients():
     tokens = _register(h, email="scope@teste.com", password="senha12345")
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
-    r = client.post("/api/v1/patients", headers=headers, json={"name": "Paciente JWT", "cpf": "999"})
+    r = client.post("/api/v1/patients", headers=headers, json={"name": "Paciente JWT", "cpf": "529.982.247-25"})
     assert r.status_code == 201, r.text
     assert r.json()["hospital_id"] == h
 
