@@ -1,7 +1,7 @@
 // Setor Laboratório › Entrega de Resultados
 import { useState, useEffect } from "react";
 import { norm } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type Patient } from "../../../types/clinica";
 import { DELIVERY_CHANNELS, SEED_DELIVERIES, SEED_SECOND_COPIES } from "./dados";
 import { type DeliveryChannel, type DeliveryItem, type SecondCopy } from "./tipos";
@@ -21,9 +21,9 @@ export function EntregaResultadosModule({ patients, onNotice }: { patients: Pati
   const [busy, setBusy] = useState(false);
   const inputCls = "w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm outline-none";
   const labelCls = "block text-sm font-bold";
-  async function reloadRecords() { const data: any = await api("records.list", { collection: "gottcured_lab_entrega_qualidade" }); const rows = data?.records || []; const ids: Record<string, string> = {}; const dels: DeliveryItem[] = []; const cps: SecondCopy[] = []; for (const r of rows) { const v = r.value || {}; if (v.kind === "delivery" && v.data?.id) { ids[v.data.id] = r.id; dels.push(v.data); } if (v.kind === "second_copy" && v.data?.id) { ids[v.data.id] = r.id; cps.push(v.data); } } if (dels.length) setDeliveries(prev => { const m = new Map(prev.map(x => [x.id, x])); dels.forEach(d => m.set(d.id, d)); return Array.from(m.values()); }); if (cps.length) setCopies(prev => { const m = new Map(prev.map(x => [x.id, x])); cps.forEach(c => m.set(c.id, c)); return Array.from(m.values()); }); setRecordIds(prev => ({ ...prev, ...ids })); }
+  async function reloadRecords() { const data: any = await demoOnly("records.list", { collection: "gottcured_lab_entrega_qualidade" }); const rows = data?.records || []; const ids: Record<string, string> = {}; const dels: DeliveryItem[] = []; const cps: SecondCopy[] = []; for (const r of rows) { const v = r.value || {}; if (v.kind === "delivery" && v.data?.id) { ids[v.data.id] = r.id; dels.push(v.data); } if (v.kind === "second_copy" && v.data?.id) { ids[v.data.id] = r.id; cps.push(v.data); } } if (dels.length) setDeliveries(prev => { const m = new Map(prev.map(x => [x.id, x])); dels.forEach(d => m.set(d.id, d)); return Array.from(m.values()); }); if (cps.length) setCopies(prev => { const m = new Map(prev.map(x => [x.id, x])); cps.forEach(c => m.set(c.id, c)); return Array.from(m.values()); }); setRecordIds(prev => ({ ...prev, ...ids })); }
   useEffect(() => { let alive = true; (async () => { try { if (alive) await reloadRecords(); } catch { } })(); return () => { alive = false; }; }, []);
-  async function persist(kind: string, data: DeliveryItem | SecondCopy) { const rid = recordIds[data.id] || (data as any).recordId; const value = { kind, data: { ...data, recordId: undefined } }; if (rid) await api("records.replace", { collection: "gottcured_lab_entrega_qualidade", id: rid, value }); else { const created: any = await api("records.create", { collection: "gottcured_lab_entrega_qualidade", value, idempotency_key: `gottcured-entrega-${kind}-${data.id}` }); if (created?.id) setRecordIds(prev => ({ ...prev, [data.id]: created.id })); } }
+  async function persist(kind: string, data: DeliveryItem | SecondCopy) { const rid = recordIds[data.id] || (data as any).recordId; const value = { kind, data: { ...data, recordId: undefined } }; if (rid) await demoOnly("records.replace", { collection: "gottcured_lab_entrega_qualidade", id: rid, value }); else { const created: any = await demoOnly("records.create", { collection: "gottcured_lab_entrega_qualidade", value, idempotency_key: `gottcured-entrega-${kind}-${data.id}` }); if (created?.id) setRecordIds(prev => ({ ...prev, [data.id]: created.id })); } }
   const ready = deliveries.filter(d => d.status === "Pronto para entrega");
   const delivered = deliveries.filter(d => d.status === "Entregue");
   const toISO = (s: string) => { const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
