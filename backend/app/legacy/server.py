@@ -25,7 +25,6 @@ from app.legacy.schema.schemas import (
     LoginRequest,
     Patient,
     Professional,
-    RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
     TokenResponse,
