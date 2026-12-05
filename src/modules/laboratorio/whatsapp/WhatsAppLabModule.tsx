@@ -1,7 +1,7 @@
 // Setor Laboratório › WhatsApp e Comunicação
 import { useState, useMemo, useEffect } from "react";
 import { fmtDate } from "../../../data/clinica";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type Patient } from "../../../types/clinica";
 import { WA_CONSENT_TEXT, WA_DEFAULT_SURVEYS } from "./dados";
 import { type WaMsg, type WaOverride, type WaState } from "./tipos";
@@ -40,11 +40,11 @@ export function WhatsAppLabModule({ patients, onUpdatePatient, onNotice }: { pat
   useEffect(() => { if (selected && !selectedId) setSelectedId(selected.id); }, [selected, selectedId]);
   async function persistWa(next: WaState) {
     try {
-      if (recordId) await api("records.replace", { collection: "gottcured_lab_whatsapp", id: recordId, value: next });
-      else { const created: any = await api("records.create", { collection: "gottcured_lab_whatsapp", value: next, idempotency_key: "gottcured-lab-whatsapp-main" }); if (created?.id) setRecordId(created.id); }
+      if (recordId) await demoOnly("records.replace", { collection: "gottcured_lab_whatsapp", id: recordId, value: next });
+      else { const created: any = await demoOnly("records.create", { collection: "gottcured_lab_whatsapp", value: next, idempotency_key: "gottcured-lab-whatsapp-main" }); if (created?.id) setRecordId(created.id); }
     } catch { }
   }
-  useEffect(() => { let alive = true; (async () => { try { const d: any = await api("records.list", { collection: "gottcured_lab_whatsapp" }); if (!alive || !d?.records?.length) return; const v = d.records[0].value || {}; setRecordId(d.records[0].id); setWa(prev => ({ overrides: v.overrides || prev.overrides, consents: v.consents || prev.consents, history: v.history || prev.history, surveys: Array.isArray(v.surveys) && v.surveys.length ? v.surveys : prev.surveys, transferred: v.transferred || prev.transferred, recoletaDone: v.recoletaDone || prev.recoletaDone })); } catch { } finally { if (alive) setLoaded(true); } })(); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; (async () => { try { const d: any = await demoOnly("records.list", { collection: "gottcured_lab_whatsapp" }); if (!alive || !d?.records?.length) return; const v = d.records[0].value || {}; setRecordId(d.records[0].id); setWa(prev => ({ overrides: v.overrides || prev.overrides, consents: v.consents || prev.consents, history: v.history || prev.history, surveys: Array.isArray(v.surveys) && v.surveys.length ? v.surveys : prev.surveys, transferred: v.transferred || prev.transferred, recoletaDone: v.recoletaDone || prev.recoletaDone })); } catch { } finally { if (alive) setLoaded(true); } })(); return () => { alive = false; }; }, []);
   function updateWa(mut: (prev: WaState) => WaState) { setWa(prev => { const next = mut(prev); if (loaded) persistWa(next); else persistWa(next); return next; }); }
   function consentFor(patientId: string) { return wa.consents[patientId]; }
   function addHistory(patientId: string, msg: WaMsg) { updateWa(prev => ({ ...prev, history: { ...prev.history, [patientId]: [...(prev.history[patientId] || []), msg].slice(-40) } })); }
