@@ -4,7 +4,7 @@ import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Ba
 import { INTERACTION_MAP } from "../../../data/clinica";
 import { money, tipStyle } from "../../../data/comum";
 import { medNameFromContinuous } from "../../../lib/clinica";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type CareOrder, type Patient } from "../../../types/clinica";
 import { type AlertItem } from "../../../types/comum";
 
@@ -31,8 +31,8 @@ export function SugestoesGestorModule({ patients, onUpdatePatient, onNotice, onO
   const labelCls = "block text-sm font-bold";
   const patient = patients.find(p => p.id === selectedId) || patients[0];
   useEffect(() => { if (patients.length && !selectedId) setSelectedId(patients[0].id); }, [patients, selectedId]);
-  useEffect(() => { let alive = true; (async () => { try { const data: any = await api("records.list", { collection: "gottcured_sugestoes_gestor" }); if (!alive || !data?.records?.length) return; const sims: any[] = []; const busca = new Set<string>(); for (const r of data.records) { const v = r.value || {}; if (v.kind === "simulacao") sims.push({ id: String(r.id), scenario: v.scenario, volume: v.volume, valor: v.valor, receita: v.receita, custo: v.custo, margem: v.margem }); if (v.kind === "busca_ativa" && v.patientId) busca.add(v.patientId); } if (sims.length) setSavedSims(sims); if (busca.size) setBuscaAtiva(busca); } catch { } })(); return () => { alive = false; }; }, []);
-  async function persistSugestao(kind: string, payload: Record<string, unknown>) { try { await api("records.create", { collection: "gottcured_sugestoes_gestor", value: { kind, ...payload, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-sugestao-${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }); } catch { } }
+  useEffect(() => { let alive = true; (async () => { try { const data: any = await demoOnly("records.list", { collection: "gottcured_sugestoes_gestor" }); if (!alive || !data?.records?.length) return; const sims: any[] = []; const busca = new Set<string>(); for (const r of data.records) { const v = r.value || {}; if (v.kind === "simulacao") sims.push({ id: String(r.id), scenario: v.scenario, volume: v.volume, valor: v.valor, receita: v.receita, custo: v.custo, margem: v.margem }); if (v.kind === "busca_ativa" && v.patientId) busca.add(v.patientId); } if (sims.length) setSavedSims(sims); if (busca.size) setBuscaAtiva(busca); } catch { } })(); return () => { alive = false; }; }, []);
+  async function persistSugestao(kind: string, payload: Record<string, unknown>) { try { await demoOnly("records.create", { collection: "gottcured_sugestoes_gestor", value: { kind, ...payload, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-sugestao-${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }); } catch { } }
   const TABS = ["Resumo pré-consulta", "Exames / Condutas", "Alertas clínicos", "Busca ativa", "Agenda", "Novos horários", "Gargalos", "Onde focar", "Investimento", "Comprar × Alugar", "Alertas do gestor", "Comparativo", "Simulador", "Resumo mensal", "Eficiência"];
   // 2 — sugestões de exames / condutas por protocolo
   type ExamSug = { id: string; name: string; protocol: string; reason: string; kind: CareOrder["kind"] };
@@ -86,7 +86,7 @@ export function SugestoesGestorModule({ patients, onUpdatePatient, onNotice, onO
     if (simVolume <= 0 || simValor <= 0) { onNotice("Informe volume por mês e valor médio maiores que zero."); return; }
     setSavingSim(true);
     try {
-      const created: any = await api("records.create", { collection: "gottcured_sugestoes_gestor", value: { kind: "simulacao", scenario: simScenario, volume: simVolume, valor: simValor, receita: simReceita, custo: simCusto, margem: simMargem, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-sugestao-sim-${Date.now()}` });
+      const created: any = await demoOnly("records.create", { collection: "gottcured_sugestoes_gestor", value: { kind: "simulacao", scenario: simScenario, volume: simVolume, valor: simValor, receita: simReceita, custo: simCusto, margem: simMargem, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-sugestao-sim-${Date.now()}` });
       setSavedSims(prev => [{ id: String(created?.id || `sim-${Date.now()}`), scenario: simScenario, volume: simVolume, valor: simValor, receita: simReceita, custo: simCusto, margem: simMargem }, ...prev]);
       onNotice(`Simulação salva: ${simScenario} — receita ${money(simReceita)}, margem ${money(simMargem)}.`);
     } catch (e) { onNotice("Não foi possível salvar a simulação. Tente novamente — nenhum registro foi salvo."); }
