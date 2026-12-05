@@ -251,3 +251,10 @@ def test_whatsapp_notification_is_enqueued_durably_without_phone_in_event(monkey
         ).order_by(IntegrationEvent.id.desc()).first()
         assert event is not None
         assert set(event.payload) == {"delivery_id"}
+
+
+def test_cpf_validation_rejects_invalid_values():
+    _tenant, headers = setup_tenant("CPF Validation")
+    for cpf in ("12345", "529.982.247-24"):
+        response = client.post("/api/v1/patients", headers=headers, json={"name": "CPF Test", "cpf": cpf})
+        assert response.status_code == 422

@@ -23,10 +23,14 @@ class PatientRepository():
         if not value:
             return None
         digits = re.sub(r"\D", "", value)
-        # Preserve compatibility with historical records imported before CPF validation.
-        # New clients should submit the complete 11-digit CPF; oversized values are rejected.
-        if len(digits) > 11:
-            raise ApiError(422, "INVALID_CPF", "CPF não pode conter mais de 11 dígitos")
+        if len(digits) != 11 or len(set(digits)) == 1:
+            raise ApiError(422, "INVALID_CPF", "Informe um CPF válido com 11 dígitos")
+        first_sum = sum(int(digits[index]) * (10 - index) for index in range(9))
+        first_digit = 0 if first_sum % 11 < 2 else 11 - first_sum % 11
+        second_sum = sum(int(digits[index]) * (11 - index) for index in range(10))
+        second_digit = 0 if second_sum % 11 < 2 else 11 - second_sum % 11
+        if digits[-2:] != f"{first_digit}{second_digit}":
+            raise ApiError(422, "INVALID_CPF", "Os dígitos verificadores do CPF são inválidos")
         return digits
 
     def create(self, patient: schemas.Patient):

@@ -140,16 +140,16 @@ def _dispatch_clinical_whatsapp(db: Session, event: IntegrationEvent, hospital_i
     if consent is None:
         delivery.status = "failed"
         delivery.error_code = "WHATSAPP_CONSENT_REVOKED"
-        return delivery.error_code
+        return cast(str, delivery.error_code)
     if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
         delivery.status = "failed"
         delivery.error_code = "WHATSAPP_NOT_CONFIGURED"
-        return delivery.error_code
+        return cast(str, delivery.error_code)
     digits = re.sub(r"\D", "", patient.phone)
     if len(digits) < 10 or len(digits) > 15:
         delivery.status = "failed"
         delivery.error_code = "INVALID_DESTINATION"
-        return delivery.error_code
+        return cast(str, delivery.error_code)
     document_label = "prescrição" if delivery.prescription_id else "solicitação de exame"
     message = (
         f"GC Intelligence: você possui uma {document_label} disponível. "
@@ -178,7 +178,7 @@ def _dispatch_clinical_whatsapp(db: Session, event: IntegrationEvent, hospital_i
     except Exception:
         delivery.status = "failed"
         delivery.error_code = "WHATSAPP_DELIVERY_FAILED"
-        return delivery.error_code
+        return cast(str, delivery.error_code)
 
 
 def dispatch_event(event_id: int, hospital_id: int) -> None:
