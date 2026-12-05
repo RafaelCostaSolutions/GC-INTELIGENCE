@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { ResponsiveContainer, LineChart, CartesianGrid, XAxis, YAxis, Tooltip, Line } from "recharts";
 import { dPlus, fmtDate } from "../../../data/clinica";
 import { tipStyle } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type Patient } from "../../../types/clinica";
 import { PREVENTION_PROGRAMS, PROTOCOLS } from "./dados";
 import { type ActiveItem, type AdhGoal, type AdhLog, type ChronicProgram, type PostItem, type PrevInvite, type ProgStatus, type Quest, type Retorno, type SharedPlan, type VaccineRec } from "./tipos";
@@ -98,15 +98,15 @@ export function ContinuityModule({ patients, onNotice, onOpenPatient }: { patien
     const key = `${kind}:${entity.id || entity.patientId}`;
     try {
       const value = { kind, ...entity };
-      if (recIds.current[key]) await api("records.replace", { collection: "gottcured_continuidade", id: recIds.current[key], value });
-      else { const created: any = await api("records.create", { collection: "gottcured_continuidade", value, idempotency_key: `gottcured-cont-${kind}-${entity.id || entity.patientId}` }); if (created?.id) recIds.current[key] = created.id; }
+      if (recIds.current[key]) await demoOnly("records.replace", { collection: "gottcured_continuidade", id: recIds.current[key], value });
+      else { const created: any = await demoOnly("records.create", { collection: "gottcured_continuidade", value, idempotency_key: `gottcured-cont-${kind}-${entity.id || entity.patientId}` }); if (created?.id) recIds.current[key] = created.id; }
     } catch { /* mantém na sessão; sincronização será tentada novamente */ }
   }
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const data: any = await api("records.list", { collection: "gottcured_continuidade" });
+        const data: any = await demoOnly("records.list", { collection: "gottcured_continuidade" });
         if (!alive || !data?.records?.length) return;
         const merge = <T extends { id?: string; patientId?: string }>(prev: T[], loaded: any[], key: "id" | "patientId") => { const m = new Map(prev.map(x => [x[key] as string, x])); for (const x of loaded) m.set(x[key], { ...(m.get(x[key]) || {}), ...x } as T); return Array.from(m.values()); };
         const loadedByKind: Record<string, any[]> = {};
