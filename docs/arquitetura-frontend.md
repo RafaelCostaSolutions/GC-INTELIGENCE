@@ -1,6 +1,6 @@
 # Arquitetura do frontend — GC Intelligence
 
-Documento baseado na branch `feature/frontend-backend-integration` e no backend versionado nesta mesma branch.
+Documento referente à integração frontend/backend na branch `refactor/modularizacao`.
 
 ## 1. Aplicação
 
@@ -21,13 +21,15 @@ O cliente único está em `src/services/api.ts`. O contrato legado `POST /action
 A tela `LoginScreen` autentica em `POST /auth/login`. A API emite access token JWT e refresh token opaco.
 
 - Access token fica somente em memória.
-- Refresh token fica em `sessionStorage`, limitado à aba e removido no logout/expiração.
+- Refresh token é armazenado exclusivamente em cookie `HttpOnly`, `SameSite=Lax`, restrito ao caminho `/api/v1/auth`; em staging/produção também usa `Secure`.
+- O refresh token não é serializado no JSON nem fica acessível ao JavaScript; o backend o rotaciona a cada renovação.
+- O frontend envia cookies com `credentials: include`; o backend valida o cabeçalho `Origin` nos endpoints de login, renovação e logout usando `CORS_ORIGINS`.
 - Ao recarregar a página, a aplicação tenta `POST /auth/refresh` e valida a sessão com `GET /auth/me`.
 - Em resposta 401, o cliente tenta uma única renovação compartilhada e repete a requisição original uma vez.
-- O logout chama `POST /auth/logout` e limpa os tokens locais.
+- O logout chama `POST /auth/logout`, revoga o refresh token e expira o cookie.
 - O cadastro público é controlado pelo backend e deve permanecer desabilitado em produção; contas são provisionadas pelo processo administrativo.
 
-**Nota de segurança:** armazenar refresh token em `sessionStorage` reduz sua persistência em relação a `localStorage`, mas ainda o expõe a JavaScript executado na origem. Para produção, recomenda-se migrar o refresh token para cookie `HttpOnly; Secure; SameSite` e manter proteção CSRF adequada.
+**Nota de segurança:** o refresh token não é acessível a JavaScript. `SameSite=Lax` e a validação de `Origin` reduzem a superfície de CSRF; as origens de produção devem ser restritas e configuradas corretamente em `CORS_ORIGINS`. O access token permanece apenas em memória.
 
 ## 4. Recursos integrados e contratos
 
