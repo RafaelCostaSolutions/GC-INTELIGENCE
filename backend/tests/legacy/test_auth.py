@@ -46,6 +46,10 @@ def test_login_works():
     assert body["access_token"]
     assert "refresh_token" not in body
     assert client.cookies.get("gc_refresh_token")
+    set_cookie = r.headers.get("set-cookie", "")
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=lax" in set_cookie
+    assert "Path=/api/v1/auth" in set_cookie
     assert body["expires_in"] == settings.access_token_expire_minutes * 60
     assert body["user"]["email"] == "login@teste.com"
     assert body["user"]["hospital_id"] == h
