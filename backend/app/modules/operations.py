@@ -193,7 +193,12 @@ def update_maintenance(
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(*MANAGERS)),
 ):
-    row = db.query(PreventiveMaintenance).filter_by(id=maintenance_id, hospital_id=tenant).first()
+    row = (
+        db.query(PreventiveMaintenance)
+        .filter_by(id=maintenance_id, hospital_id=tenant)
+        .with_for_update()
+        .first()
+    )
     if row is None:
         raise not_found("Manutenção")
     changes = body.model_dump(exclude_unset=True)
