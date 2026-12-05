@@ -48,7 +48,10 @@ def test_login_works():
     assert body["access_token"]
     assert "refresh_token" not in body
     assert r.cookies.get("gc_refresh_token")
-    assert "httponly" in r.headers.get("set-cookie", "").lower()
+    cookie_header = r.headers.get("set-cookie", "").lower()
+    assert "httponly" in cookie_header
+    assert "samesite=lax" in cookie_header
+    assert "path=/api/v1/auth" in cookie_header
     assert body["expires_in"] == settings.access_token_expire_minutes * 60
     assert body["user"]["email"] == "login@teste.com"
     assert body["user"]["hospital_id"] == h
@@ -161,3 +164,15 @@ def test_jwt_scopes_hospital_on_patients():
     listed = client.get("/api/v1/patients", headers=headers)
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+
+
+
+def test_refresh_cookie_rejects_untrusted_origin():
+    h = _create_hospital("H CSRF")
+    tokens = _register(h, email="csrf@teste.com")
+    response = client.post(
+        "/api/v1/auth/refresh",
+        cookies={"gc_refresh_token": tokens["refresh_token"]},
+        headers={"Origin": "https://attacker.invalid"},
+    )
+    assert response.status_code == 403
