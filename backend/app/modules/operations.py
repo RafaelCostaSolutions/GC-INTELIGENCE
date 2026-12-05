@@ -203,7 +203,7 @@ def update_maintenance(
     if row is None:
         raise not_found("Manutenção")
     changes = body.model_dump(exclude_unset=True)
-    previous_status = row.status
+    previous_status = str(row.status)
     requested_status = changes.get("status", previous_status)
     allowed_transitions = {
         "scheduled": {"scheduled", "in_progress", "completed", "cancelled"},
