@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar, Cell, LineChart, Line } from "recharts";
 import { tipStyle } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { TEMPO_PRIORIDADE_RANK, TEMPO_QUEUE_SEED } from "./dados";
 import { type FilaEtapa, type QueueItem, type TempoPrioridade } from "./tipos";
 
@@ -26,8 +26,8 @@ export function TempoProdutividadeModule({ onNotice, onOpenPatient }: { onNotice
   const scale = (periodTotals[periodo] / 1284) * (area === "Todas" ? 1 : (areaShare[area] || 0.1)) * (prioridade === "Todas" ? 1 : (priorityShare[prioridade] || 0.2));
   const totalExams = Math.round(periodTotals[periodo] * (area === "Todas" ? 1 : (areaShare[area] || 0.1)) * (prioridade === "Todas" ? 1 : (priorityShare[prioridade] || 0.2)));
   const perDay = periodo === "Hoje" ? totalExams : periodo === "Últimos 7 dias" ? Math.round(totalExams / 7) : Math.round(totalExams / 30);
-  useEffect(() => { let alive = true; (async () => { try { const d: any = await api("records.list", { collection: "gottcured_lab_tempo_produtividade" }); if (!alive || !d?.records?.length) return; const pri = new Set<string>(); const reco = new Set<string>(); let redist = false; for (const r of d.records) { const v = r.value || {}; if (v.kind === "priorizado" && v.queueId) pri.add(String(v.queueId)); if (v.kind === "recoleta_resolvida" && v.caseId) reco.add(String(v.caseId)); if (v.kind === "redistribuicao") redist = true; } if (pri.size) setPrioritized(pri); if (reco.size) setResolvedReco(reco); if (redist) setRedistributed(true); } catch { } })(); return () => { alive = false; }; }, []);
-  async function persistTempo(kind: string, payload: Record<string, unknown>, key: string) { try { await api("records.create", { collection: "gottcured_lab_tempo_produtividade", value: { kind, ...payload, createdAt: new Date().toISOString() }, idempotency_key: key }); } catch { } }
+  useEffect(() => { let alive = true; (async () => { try { const d: any = await demoOnly("records.list", { collection: "gottcured_lab_tempo_produtividade" }); if (!alive || !d?.records?.length) return; const pri = new Set<string>(); const reco = new Set<string>(); let redist = false; for (const r of d.records) { const v = r.value || {}; if (v.kind === "priorizado" && v.queueId) pri.add(String(v.queueId)); if (v.kind === "recoleta_resolvida" && v.caseId) reco.add(String(v.caseId)); if (v.kind === "redistribuicao") redist = true; } if (pri.size) setPrioritized(pri); if (reco.size) setResolvedReco(reco); if (redist) setRedistributed(true); } catch { } })(); return () => { alive = false; }; }, []);
+  async function persistTempo(kind: string, payload: Record<string, unknown>, key: string) { try { await demoOnly("records.create", { collection: "gottcured_lab_tempo_produtividade", value: { kind, ...payload, createdAt: new Date().toISOString() }, idempotency_key: key }); } catch { } }
   const areasVolume = [{ area: "Hematologia", value: 362 }, { area: "Bioquímica", value: 298 }, { area: "Hormonal", value: 142 }, { area: "Imunologia", value: 118 }, { area: "Microbiologia", value: 96 }, { area: "Urinálise", value: 128 }, { area: "Parasitologia", value: 64 }, { area: "Imagem", value: 76 }].filter(a => area === "Todas" || a.area === area).map(a => ({ ...a, value: Math.max(1, Math.round(a.value * scale)) }));
   const perHour = [{ h: "7h", v: 68 }, { h: "8h", v: 112 }, { h: "9h", v: 158 }, { h: "10h", v: 182 }, { h: "11h", v: 164 }, { h: "12h", v: 138 }, { h: "13h", v: 124 }, { h: "14h", v: 148 }, { h: "15h", v: 132 }, { h: "16h", v: 96 }, { h: "17h", v: 74 }, { h: "18h", v: 58 }, { h: "19h", v: 42 }].map(x => ({ ...x, v: Math.max(1, Math.round(x.v * scale)) }));
   const peak = perHour.reduce((a, b) => b.v > a.v ? b : a, perHour[0]);
