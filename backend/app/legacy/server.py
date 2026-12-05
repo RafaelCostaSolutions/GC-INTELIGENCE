@@ -8,7 +8,7 @@ from app.legacy.auth.deps import current_hospital, get_current_user
 from app.legacy.auth.rbac import Permission, require_permission
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.config.database import get_db
-from app.legacy.infra.sqlalchemy.models.models import User
+from app.legacy.infra.sqlalchemy.models.models import AlertState, User, UserPreference, WorkforceRecord
 from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.laudo import LaudoFileRepository
 from app.legacy.infra.sqlalchemy.repositories.patient import PatientRepository
@@ -30,6 +30,12 @@ from app.legacy.schema.schemas import (
     ResetPasswordRequest,
     TokenResponse,
     UserOut,
+    PreferenceOut,
+    PreferenceUpsert,
+    AlertStateOut,
+    AlertStateUpsert,
+    WorkforceRecordIn,
+    WorkforceRecordOut,
 )
 from app.legacy.services import storage
 
@@ -392,3 +398,142 @@ def delete_professional(
     if ProfessionalRepository(db, hospital_id).deactivate(id) is None:
         raise not_found("Profissional")
     return {"message": "Profissional desativado"}
+
+
+# ---------- USER PREFERENCES ----------
+
+@router.get("/me/preferences/{key}", response_model=PreferenceOut)
+def get_preference(
+    key: str,
+    hospital_id: int = Depends(current_hospital),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    row = db.query(UserPreference).filter(
+        UserPreference.hospital_id == hospital_id,
+        UserPreference.user_id == user.id,
+        UserPreference.key == key,
+    ).first()
+    return PreferenceOut(key=key, value=row.value if row else {})
+
+
+@router.put("/me/preferences/{key}", response_model=PreferenceOut)
+def put_preference(
+    key: str,
+    body: PreferenceUpsert,
+    hospital_id: int = Depends(current_hospital),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    row = db.query(UserPreference).filter(
+        UserPreference.hospital_id == hospital_id,
+        UserPreference.user_id == user.id,
+        UserPreference.key == key,
+    ).first()
+    if row is None:
+        row = UserPreference(hospital_id=hospital_id, user_id=user.id, key=key, value=body.value)
+        db.add(row)
+    else:
+        row.value = body.value
+    db.commit()
+    return PreferenceOut(key=key, value=row.value)
+
+
+# ---------- ALERT STATES ----------
+
+@router.get("/alerts/states", response_model=list[AlertStateOut])
+def list_alert_states(
+    hospital_id: int = Depends(current_hospital),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    rows = db.query(AlertState).filter(
+        AlertState.hospital_id == hospital_id,
+        AlertState.user_id == user.id,
+    ).all()
+    return [AlertStateOut(alert_id=row.alert_id, status=row.status, updated_at=row.updated_at) for row in rows]
+
+
+@router.put("/alerts/states/{alert_id}", response_model=AlertStateOut)
+def upsert_alert_state(
+    alert_id: str,
+    body: AlertStateUpsert,
+    hospital_id: int = Depends(current_hospital),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if len(alert_id) > 100:
+        raise ApiError(422, "VALIDATION_ERROR", "Identificador do alerta inválido")
+    row = db.query(AlertState).filter(
+        AlertState.hospital_id == hospital_id,
+        AlertState.user_id == user.id,
+        AlertState.alert_id == alert_id,
+    ).first()
+    if row is None:
+        row = AlertState(
+            hospital_id=hospital_id,
+            user_id=user.id,
+            alert_id=alert_id,
+            status=body.status,
+        )
+        db.add(row)
+    else:
+        row.status = body.status
+    db.commit()
+    db.refresh(row)
+    return AlertStateOut(alert_id=row.alert_id, status=row.status, updated_at=row.updated_at)
+
+
+# ---------- WORKFORCE / PRODUCTIVITY ----------
+
+@router.get("/workforce/records", response_model=list[WorkforceRecordOut])
+def list_workforce_records(
+    kind: Optional[str] = None,
+    hospital_id: int = Depends(current_hospital),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.USERS_MANAGE.value)),
+):
+    query = db.query(WorkforceRecord).filter(WorkforceRecord.hospital_id == hospital_id)
+    if kind:
+        query = query.filter(WorkforceRecord.kind == kind)
+    rows = query.order_by(WorkforceRecord.created_at.asc()).all()
+    return [
+        WorkforceRecordOut(
+            id=row.id, kind=row.kind, external_id=row.external_id, payload=row.payload,
+            created_at=row.created_at, updated_at=row.updated_at,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/workforce/records", response_model=WorkforceRecordOut)
+def upsert_workforce_record(
+    body: WorkforceRecordIn,
+    hospital_id: int = Depends(current_hospital),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.USERS_MANAGE.value)),
+):
+    row = db.query(WorkforceRecord).filter(
+        WorkforceRecord.hospital_id == hospital_id,
+        WorkforceRecord.kind == body.kind,
+        WorkforceRecord.external_id == body.external_id,
+    ).first()
+    if row is None:
+        row = WorkforceRecord(
+            hospital_id=hospital_id,
+            kind=body.kind,
+            external_id=body.external_id,
+            payload=body.payload,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(row)
+    else:
+        row.payload = body.payload
+        row.updated_by = user.id
+    db.commit()
+    db.refresh(row)
+    return WorkforceRecordOut(
+        id=row.id, kind=row.kind, external_id=row.external_id, payload=row.payload,
+        created_at=row.created_at, updated_at=row.updated_at,
+    )
