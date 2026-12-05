@@ -108,7 +108,8 @@ class UserRepository:
             RefreshToken.user_id == user.id,
             RefreshToken.revoked.is_(False),
         ).update({"revoked": True}, synchronize_session=False)
-        self.db.commit()
+        # The caller commits the password change, token consumption, session revocation
+        # and corresponding audit event as one transaction.
 
     def mark_reset_used(self, row: PasswordResetToken) -> None:
         row.used = True
