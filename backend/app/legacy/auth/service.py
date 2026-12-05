@@ -62,8 +62,9 @@ _local_login_attempts: dict[str, tuple[int, float]] = {}
 
 def login(db: Session, email: str, password: str, ip_address: str | None = None) -> TokenResponse:
     rate_key = "gc:auth:login:" + hashlib.sha256(((ip_address or "unknown") + ":" + email.lower()).encode()).hexdigest()
-    redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+    redis = None
     try:
+        redis = Redis.from_url(app_settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
         attempts = _increment_login_attempt(redis, rate_key, 900)
     except Exception:
         if app_settings.environment == "production":
@@ -76,7 +77,8 @@ def login(db: Session, email: str, password: str, ip_address: str | None = None)
         _local_login_attempts[rate_key] = (attempts, expires)
     finally:
         try:
-            redis.close()
+            if redis is not None:
+                redis.close()
         except Exception:
             pass
     if attempts > 10:
