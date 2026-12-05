@@ -2,6 +2,7 @@
 import logging
 import time
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import and_, or_, text
 from app.db.session import SessionLocal
@@ -31,7 +32,7 @@ def process_due_events(batch_size: int = BATCH_SIZE) -> int:
             due = or_(
                 IntegrationEvent.status == "queued",
                 and_(
-                    IntegrationEvent.status.in_([ "failed", "processing" ]),
+                    IntegrationEvent.status.in_(["failed", "processing"]),
                     or_(IntegrationEvent.next_attempt_at.is_(None), IntegrationEvent.next_attempt_at <= now),
                 ),
             )
@@ -49,9 +50,9 @@ def process_due_events(batch_size: int = BATCH_SIZE) -> int:
             )
             claimed = []
             for row in rows:
-                row.status = "processing"
-                row.next_attempt_at = now + timedelta(minutes=LEASE_MINUTES)
-                claimed.append(row.id)
+                setattr(row, "status", "processing")
+                setattr(row, "next_attempt_at", now + timedelta(minutes=LEASE_MINUTES))
+                claimed.append(cast(int, row.id))
             db.commit()
         except Exception:
             db.rollback()
