@@ -43,7 +43,7 @@ def test_patient_isolation_between_hospitals():
     r = client.post(
         "/api/v1/patients",
         headers=ua["headers"],
-        json={"name": "Só da A", "cpf": "100", "hospital_id": b},
+        json={"name": "Só da A", "cpf": "529.982.247-25", "hospital_id": b},
     )
     assert r.status_code == 201, r.text
     patient = r.json()

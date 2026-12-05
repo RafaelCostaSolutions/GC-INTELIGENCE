@@ -67,6 +67,11 @@ TENANT_TABLES = {
     "role_permission_grants", "finance_transactions", "audit_events",
     "report_jobs", "webhook_endpoints", "integration_events",
     "equipment", "preventive_maintenance", "operational_alerts",
+    "specialties", "professional_specialties", "professional_links", "rooms",
+    "appointments", "encounters", "clinical_notes", "patient_allergies",
+    "medication_interaction_rules", "prescriptions", "prescription_templates",
+    "medication_safety_alerts", "exam_orders", "prescription_deliveries",
+    "communication_consents",
 }
 
 
@@ -96,6 +101,9 @@ def test_all_tenant_tables_have_forced_rls_and_expected_policies():
             policy_set = {(table, policy) for table, policy in policies}
             for table in TENANT_TABLES:
                 assert (table, "tenant_isolation") in policy_set
+            assert ("exam_orders", "exam_orders_insert_source") in policy_set
+            assert ("exam_orders", "exam_orders_update_source") in policy_set
+            assert ("exam_orders", "exam_orders_update_destination") in policy_set
             for table in ("users", "refresh_tokens", "password_reset_tokens"):
                 assert (table, "auth_lookup") in policy_set
     finally:

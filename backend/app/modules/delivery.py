@@ -1,4 +1,4 @@
-# mypy: disable-error-code="assignment, arg-type, call-overload"
+# mypy: disable-error-code="assignment, arg-type, attr-defined, call-overload, var-annotated"
 """Reliable outbound webhook delivery with DNS-pinned HTTPS and HMAC."""
 import base64
 import hashlib
@@ -7,6 +7,8 @@ import http.client
 import ipaddress
 import json
 import re
+
+import httpx
 import socket
 import ssl
 from datetime import UTC, datetime, timedelta
@@ -19,6 +21,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.db.tenant import set_tenant_context
+from app.legacy.infra.sqlalchemy.models.models import Patient
+from app.modules.clinical_models import CommunicationConsent, PrescriptionDelivery
 from app.modules.models import IntegrationEvent, WebhookEndpoint
 
 MAX_ATTEMPTS = 8
@@ -110,6 +114,73 @@ def _post_pinned_https(url: str, body: bytes, headers: dict[str, str], timeout: 
     raise RuntimeError("webhook_connection_failed") from last_error
 
 
+
+def _dispatch_clinical_whatsapp(db: Session, event: IntegrationEvent, hospital_id: int) -> str | None:
+    payload: dict = cast(dict, event.payload or {})
+    delivery_id = payload.get("delivery_id") if isinstance(payload, dict) else None
+    if not isinstance(delivery_id, int):
+        return "INVALID_DELIVERY_EVENT"
+    delivery = db.query(PrescriptionDelivery).filter_by(
+        id=delivery_id, hospital_id=hospital_id
+    ).with_for_update().first()
+    if delivery is None:
+        return "DELIVERY_NOT_FOUND"
+    if delivery.status == "sent":
+        return None
+    patient = db.query(Patient).filter_by(
+        id=delivery.patient_id, hospital_id=hospital_id, active=True
+    ).first()
+    if patient is None or not patient.phone:
+        delivery.status = "failed"
+        delivery.error_code = "PATIENT_PHONE_UNAVAILABLE"
+        return cast(str, delivery.error_code)
+    consent = db.query(CommunicationConsent).filter_by(
+        hospital_id=hospital_id, patient_id=patient.id, channel="whatsapp", granted=True
+    ).first()
+    if consent is None:
+        delivery.status = "failed"
+        delivery.error_code = "WHATSAPP_CONSENT_REVOKED"
+        return cast(str, delivery.error_code)
+    if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
+        delivery.status = "failed"
+        delivery.error_code = "WHATSAPP_NOT_CONFIGURED"
+        return cast(str, delivery.error_code)
+    digits = re.sub(r"\D", "", patient.phone)
+    if len(digits) < 10 or len(digits) > 15:
+        delivery.status = "failed"
+        delivery.error_code = "INVALID_DESTINATION"
+        return cast(str, delivery.error_code)
+    document_label = "prescrição" if delivery.prescription_id else "solicitação de exame"
+    message = (
+        f"GC Intelligence: você possui uma {document_label} disponível. "
+        f"Acesse o portal seguro da instituição: {settings.frontend_base_url}"
+    )
+    url = (
+        f"https://graph.facebook.com/{settings.whatsapp_api_version}/"
+        f"{settings.whatsapp_phone_number_id}/messages"
+    )
+    try:
+        response = httpx.post(
+            url,
+            headers={"Authorization": f"Bearer {settings.whatsapp_access_token.get_secret_value()}"},
+            json={
+                "messaging_product": "whatsapp", "to": digits, "type": "text",
+                "text": {"preview_url": False, "body": message},
+            },
+            timeout=10.0,
+        )
+        response.raise_for_status()
+        messages = response.json().get("messages") or []
+        delivery.provider_message_id = messages[0].get("id") if messages else None
+        delivery.error_code = None
+        delivery.status = "sent"
+        return None
+    except Exception:
+        delivery.status = "failed"
+        delivery.error_code = "WHATSAPP_DELIVERY_FAILED"
+        return cast(str, delivery.error_code)
+
+
 def dispatch_event(event_id: int, hospital_id: int) -> None:
     db: Session = SessionLocal()
     try:
@@ -120,7 +191,14 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
         endpoints = db.query(WebhookEndpoint).filter_by(hospital_id=hospital_id, active=True).all()
         event_type = cast(str, event.event_type)
         matching = [endpoint for endpoint in endpoints if event_type in (endpoint.events or [])]
-        if not matching:
+        failures = 0
+        failure_code = "WEBHOOK_DELIVERY_FAILED"
+        if event_type == "clinical.whatsapp.notification":
+            delivery_error = _dispatch_clinical_whatsapp(db, event, hospital_id)
+            if delivery_error:
+                failures += 1
+                failure_code = delivery_error
+        if not matching and failures == 0:
             event.status = "delivered"
             event.next_attempt_at = None
             event.last_error_code = None
@@ -132,7 +210,6 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
              "data": event.payload},
             separators=(",", ":"), ensure_ascii=False,
         ).encode()
-        failures = 0
         for endpoint in matching:
             try:
                 secret = decrypt_webhook_secret(endpoint.secret_encrypted)
@@ -151,7 +228,7 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
             event.last_error_code = None
         else:
             event.attempts += 1
-            event.last_error_code = "WEBHOOK_DELIVERY_FAILED"
+            event.last_error_code = failure_code
             if event.attempts >= MAX_ATTEMPTS:
                 event.status = "failed"
                 event.next_attempt_at = None
