@@ -56,7 +56,7 @@ def _resolve_public_addresses(host: str, port: int) -> list[tuple]:
 def _validate_headers(headers: dict[str, str]) -> None:
     """Reject invalid names and control characters before serializing HTTP headers."""
     for name, value in headers.items():
-        if not re.fullmatch(r"[!#$%&'*+.-^_`|~0-9A-Za-z]+", name) or any(
+        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or any(
             ord(char) < 32 or ord(char) == 127 for char in value
         ):
             raise ValueError("webhook_invalid_header")
