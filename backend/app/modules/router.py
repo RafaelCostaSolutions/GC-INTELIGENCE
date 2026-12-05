@@ -257,7 +257,7 @@ def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: i
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.updated", resource_type="user", resource_id=row.id, before_data=before, after_data={"role": row.role, "active": row.active}, request=request)
     db.commit()
     db.refresh(row)
-    return row
+    return UserOut.model_validate(row)
 
 
 @router.get("/admin/permissions")
