@@ -308,7 +308,7 @@ def list_audit(
 
 
 @router.get("/reports/{job_id}/download")
-def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value))):
+def download_report(job_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value)):
     from fastapi.responses import Response
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
     if job is None:
@@ -378,6 +378,11 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         extension = "csv"
     job.status = "completed"
     job.completed_at = datetime.now(UTC)
+    record_audit(
+        db, hospital_id=tenant, actor_user_id=user.id, action="report.downloaded",
+        resource_type="report_job", resource_id=job.id,
+        after_data={"report_type": job.report_type, "format": job.format}, request=request,
+    )
     db.commit()
     return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + "." + extension})
 
