@@ -1,7 +1,7 @@
 // Setor Clínica › Procedimentos e Estrutura
 import { useState, useRef, useEffect } from "react";
 import { dPlus, fmtDate } from "../../../data/clinica";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type Patient } from "../../../types/clinica";
 import { CLEAN_ITEMS, CONSENT_TEMPLATES, ESTRUTURA_EQUIP, ESTRUTURA_PROC_TYPES, ESTRUTURA_ROOMS, ESTRUTURA_SLOTS } from "./dados";
 import { type CleaningRec, type ClinicEquipmentRec, type ClinicProcedureRec, type ConsentRec, type EquipmentTicketRec, type IncidentRec, type ReservationRec, type RoomRec, type RoomStatus, type SterilizationRec } from "./tipos";
@@ -71,15 +71,15 @@ export function ProcedimentosEstruturaModule({ patients, onUpdatePatient, onNoti
     const key = `${kind}:${entity.id}`;
     try {
       const value = { kind, ...entity };
-      if (recIds.current[key]) await api("records.replace", { collection: "gottcured_procedimentos_estrutura", id: recIds.current[key], value });
-      else { const created: any = await api("records.create", { collection: "gottcured_procedimentos_estrutura", value, idempotency_key: `gottcured-estrut-${kind}-${entity.id}` }); if (created?.id) recIds.current[key] = created.id; }
+      if (recIds.current[key]) await demoOnly("records.replace", { collection: "gottcured_procedimentos_estrutura", id: recIds.current[key], value });
+      else { const created: any = await demoOnly("records.create", { collection: "gottcured_procedimentos_estrutura", value, idempotency_key: `gottcured-estrut-${kind}-${entity.id}` }); if (created?.id) recIds.current[key] = created.id; }
     } catch { /* mantém na sessão; sincronização será tentada novamente */ }
   }
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const data: any = await api("records.list", { collection: "gottcured_procedimentos_estrutura" });
+        const data: any = await demoOnly("records.list", { collection: "gottcured_procedimentos_estrutura" });
         if (!alive || !data?.records?.length) return;
         const byKind: Record<string, any[]> = {};
         for (const r of data.records) { const v = r.value || {}; if (v.kind) { (byKind[v.kind] = byKind[v.kind] || []).push(v); recIds.current[`${v.kind}:${v.id}`] = r.id; } }
