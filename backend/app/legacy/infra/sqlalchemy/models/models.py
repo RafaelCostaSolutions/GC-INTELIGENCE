@@ -163,7 +163,10 @@ class AlertState(Base):
 
 class WorkforceRecord(Base):
     __tablename__ = "workforce_records"
-    __table_args__ = (UniqueConstraint("hospital_id", "kind", "external_id", name="uq_workforce_record_external"),)
+    __table_args__ = (
+        UniqueConstraint("hospital_id", "kind", "external_id", name="uq_workforce_record_external"),
+        CheckConstraint("kind IN ('profissional', 'escala', 'meta', 'repasse', 'escala_publicada')", name="ck_workforce_record_kind"),
+    )
 
     id = Column(Integer, primary_key=True)
     hospital_id = Column(Integer, ForeignKey("hospitals.id"), nullable=False, index=True)
