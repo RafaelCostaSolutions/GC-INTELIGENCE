@@ -215,12 +215,12 @@ def finance_summary(
 
 
 @router.get("/admin/users")
-def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     return [UserOut.model_validate(row) for row in db.query(User).filter_by(hospital_id=tenant).order_by(User.id).all()]
 
 
 @router.post("/admin/users", status_code=201)
-def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     if not is_valid_role(body.role):
         raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
     email = body.email.strip().lower()
@@ -236,7 +236,7 @@ def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(c
 
 
 @router.patch("/admin/users/{user_id}")
-def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     row = db.query(User).filter_by(id=user_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Usuário")
@@ -412,7 +412,7 @@ def get_report(
 @router.post("/integrations/webhooks", status_code=201)
 def create_webhook(
     body: WebhookCreate, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value)),
+    db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
 ):
     parsed = urlparse(str(body.url))
     if parsed.scheme != "https" or not parsed.hostname:
@@ -448,7 +448,7 @@ def enqueue_integration_event(
 @router.post("/integrations/events/{event_id}/retry", status_code=202)
 def retry_integration_event(
     event_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(Role.ADMIN.value)),
+    user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
 ):
     row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).first()
     if row is None:
