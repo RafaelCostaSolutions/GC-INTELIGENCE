@@ -27,6 +27,8 @@ async function signIn(page: Page) {
   await page.getByLabel("E-mail").fill("gestor@example.test");
   await page.getByLabel("Senha").fill("senha-e2e");
   await page.getByRole("button", { name: "Entrar" }).click();
+  const refreshCookie = (await page.context().cookies()).find(cookie => cookie.name === "gc_refresh_token");
+  expect(refreshCookie?.httpOnly).toBe(true);
   await expect(page.getByText("Dados fictícios para demonstração")).toBeVisible();
 }
 
