@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, Text,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, JSON, String, Text,
     UniqueConstraint, false, func, true,
 )
 
@@ -128,6 +128,49 @@ class Patient(Base):
     insurance_card = Column(String(50), nullable=True)
     guardian_name = Column(String(150), nullable=True)
     guardian_phone = Column(String(20), nullable=True)
+    clinical_data = Column(JSON, nullable=False, default=dict, server_default="{}")
     active = Column(Boolean, nullable=False, default=True, server_default=true())
+    created_at = Column(DateTime, nullable=False, server_default=func.now())
+    updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=datetime.now)
+
+
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_user_preference_key"),)
+    id = Column(Integer, primary_key=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    key = Column(String(80), nullable=False)
+    value = Column(JSON, nullable=False, default=dict)
+    updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=datetime.now)
+
+
+class AlertState(Base):
+    __tablename__ = "alert_states"
+    __table_args__ = (
+        UniqueConstraint("user_id", "alert_id", name="uq_alert_state_user_alert"),
+        CheckConstraint("status IN ('read', 'snoozed', 'open', 'ignored', 'resolved', 'done')", name="ck_alert_state_status"),
+    )
+    id = Column(Integer, primary_key=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    alert_id = Column(String(100), nullable=False)
+    status = Column(String(20), nullable=False)
+    updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=datetime.now)
+
+
+class WorkforceRecord(Base):
+    __tablename__ = "workforce_records"
+    __table_args__ = (
+        UniqueConstraint("hospital_id", "kind", "external_id", name="uq_workforce_record_external"),
+        CheckConstraint("kind IN ('profissional', 'escala', 'meta', 'repasse', 'escala_publicada')", name="ck_workforce_record_kind"),
+    )
+    id = Column(Integer, primary_key=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id"), nullable=False, index=True)
+    kind = Column(String(40), nullable=False)
+    external_id = Column(String(100), nullable=False)
+    payload = Column(JSON, nullable=False, default=dict)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=datetime.now)

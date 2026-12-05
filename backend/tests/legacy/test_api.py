@@ -34,7 +34,7 @@ def test_tables_and_hospital_isolation():
     r = client.post(
         "/api/v1/patients",
         headers=HA,
-        json={"name": "Maria", "cpf": "111", "birth_date": "1990-05-01", "hospital_id": b},
+        json={"name": "Maria", "cpf": "529.982.247-25", "birth_date": "1990-05-01", "hospital_id": b},
     )
     assert r.status_code == 201, r.text
     p = r.json()
@@ -46,7 +46,7 @@ def test_tables_and_hospital_isolation():
     assert client.delete(f"/api/v1/patients/{p['id']}", headers=HB).status_code == 404
 
     assert len(client.get("/api/v1/patients", headers=HA).json()) == 1
-    r = client.put(f"/api/v1/patients/{p['id']}", headers=HA, json={"name": "Maria Silva", "cpf": "111"})
+    r = client.put(f"/api/v1/patients/{p['id']}", headers=HA, json={"name": "Maria Silva", "cpf": "529.982.247-25"})
     assert r.json()["name"] == "Maria Silva"
     assert client.delete(f"/api/v1/patients/{p['id']}", headers=HA).json() == {"message": "Paciente desativado"}
     assert client.get("/api/v1/patients", headers=HA).json() == []
@@ -87,8 +87,8 @@ def test_errors_use_standard_format():
     r = client.get("/api/v1/patients/12345", headers=H)
     assert r.status_code == 404 and r.json() == {"code": "NOT_FOUND", "message": "Paciente não encontrado"}
 
-    client.post("/api/v1/patients", headers=H, json={"name": "Ana", "cpf": "222"})
-    r = client.post("/api/v1/patients", headers=H, json={"name": "Ana again", "cpf": "222"})
+    client.post("/api/v1/patients", headers=H, json={"name": "Ana", "cpf": "111.444.777-35"})
+    r = client.post("/api/v1/patients", headers=H, json={"name": "Ana again", "cpf": "111.444.777-35"})
     assert r.status_code == 409 and r.json() == {
         "code": "CONFLICT",
         "message": "Já existe um registro com esses dados",
