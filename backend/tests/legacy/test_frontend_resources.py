@@ -20,7 +20,7 @@ def create_user(hospital_id: int, role: str = "gestor") -> dict:
         json={
             "hospital_id": hospital_id,
             "name": f"User {suffix[:6]}",
-            "email": f"{suffix}@gc-test.local",
+            "email": f"{suffix}@example.com",
             "password": "senha12345",
             "role": role,
         },
