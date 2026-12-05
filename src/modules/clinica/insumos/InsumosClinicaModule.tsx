@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { ResponsiveContainer, LineChart, CartesianGrid, XAxis, YAxis, Tooltip, Line, BarChart, Bar } from "recharts";
 import { PROCEDURE_OPTIONS, fmtDate } from "../../../data/clinica";
 import { money, tipStyle } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type Consultation, type Patient } from "../../../types/clinica";
 import { INSUMO_ITEMS, INSUMO_KITS, INSUMO_PROFISSIONAIS, INSUMO_SEED_SAIDAS, INSUMO_TREND } from "./dados";
 import { type InsumoItem, type InsumoMov } from "./tipos";
@@ -45,8 +45,8 @@ export function InsumosClinicaModule({ patients, onUpdatePatient, onNotice, onOp
   const totalLossMonth = allLosses.reduce((s, m) => s + m.total, 0);
   const totalSaidas = allSaidas.reduce((s, m) => s + m.total, 0);
 
-  async function createRow(row: InsumoMov) { await api("records.create", { collection: "gottcured_insumos", value: { ...row, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-insumo-${row.id}` }); }
-  async function reloadRecords() { const data: any = await api("records.list", { collection: "gottcured_insumos" }); const loaded: InsumoMov[] = []; for (const r of data.records || []) { const v = r.value || {}; if (v.itemId && v.kind) loaded.push({ id: String(r.id), kind: v.kind, itemId: v.itemId, itemName: v.itemName || "", qty: Number(v.qty) || 0, unitCost: Number(v.unitCost) || 0, total: Number(v.total) || 0, professional: v.professional || "", patientId: v.patientId || "", patientName: v.patientName || "", consultationId: v.consultationId || "", consultationLabel: v.consultationLabel || "", procedure: v.procedure || "", specialty: v.specialty || "", room: v.room || "", dateTime: v.dateTime || "", kitName: v.kitName, kitBatch: v.kitBatch, motive: v.motive }); } setMovements(loaded); }
+  async function createRow(row: InsumoMov) { await demoOnly("records.create", { collection: "gottcured_insumos", value: { ...row, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-insumo-${row.id}` }); }
+  async function reloadRecords() { const data: any = await demoOnly("records.list", { collection: "gottcured_insumos" }); const loaded: InsumoMov[] = []; for (const r of data.records || []) { const v = r.value || {}; if (v.itemId && v.kind) loaded.push({ id: String(r.id), kind: v.kind, itemId: v.itemId, itemName: v.itemName || "", qty: Number(v.qty) || 0, unitCost: Number(v.unitCost) || 0, total: Number(v.total) || 0, professional: v.professional || "", patientId: v.patientId || "", patientName: v.patientName || "", consultationId: v.consultationId || "", consultationLabel: v.consultationLabel || "", procedure: v.procedure || "", specialty: v.specialty || "", room: v.room || "", dateTime: v.dateTime || "", kitName: v.kitName, kitBatch: v.kitBatch, motive: v.motive }); } setMovements(loaded); }
   useEffect(() => { let alive = true; (async () => { try { if (!alive) return; await reloadRecords(); } catch { } })(); return () => { alive = false; }; }, []);
 
   function lookupBarcode(code: string) { const found = INSUMO_ITEMS.find(i => i.barcode === code.trim()); if (!found) { setBarcodeMsg("Código não encontrado no cadastro de insumos. Confira o código de barras."); return; } setItemId(found.id); setBarcodeMsg(`Leitura confirmada: ${found.name} · Lote ${found.lot} · ${found.room} — ${found.cabinet}`); }
