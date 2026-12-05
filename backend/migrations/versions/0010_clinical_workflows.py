@@ -258,12 +258,8 @@ def upgrade():
             op.execute(sa.text(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY'))
             op.execute(sa.text(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY'))
             if table == "exam_orders":
-                op.execute(sa.text("""CREATE POLICY tenant_isolation ON exam_orders FOR ALL
+                op.execute(sa.text("""CREATE POLICY tenant_isolation ON exam_orders FOR SELECT
                     USING (
-                        hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
-                        OR destination_hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
-                    )
-                    WITH CHECK (
                         hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
                         OR destination_hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer
                     )"""))
@@ -271,6 +267,14 @@ def upgrade():
                 op.execute(sa.text(f"""CREATE POLICY tenant_isolation ON "{table}" FOR ALL
                     USING (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
                     WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
+        op.execute(sa.text("""CREATE POLICY exam_orders_insert_source ON exam_orders FOR INSERT
+            WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
+        op.execute(sa.text("""CREATE POLICY exam_orders_update_source ON exam_orders FOR UPDATE
+            USING (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
+            WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
+        op.execute(sa.text("""CREATE POLICY exam_orders_update_destination ON exam_orders FOR UPDATE
+            USING (destination_hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
+            WITH CHECK (destination_hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
         op.execute(sa.text(
             "CREATE FUNCTION gc_prevent_clinical_note_mutation() RETURNS trigger "
             "LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''clinical_note_append_only''; END;'"
@@ -317,6 +321,9 @@ def downgrade():
         "professional_specialties", "specialties",
     )
     if op.get_bind().dialect.name == "postgresql":
+        op.execute(sa.text("DROP POLICY IF EXISTS exam_orders_insert_source ON exam_orders"))
+        op.execute(sa.text("DROP POLICY IF EXISTS exam_orders_update_source ON exam_orders"))
+        op.execute(sa.text("DROP POLICY IF EXISTS exam_orders_update_destination ON exam_orders"))
         op.execute(sa.text("DROP TRIGGER IF EXISTS trg_restrict_destination_exam_order_update ON exam_orders"))
         op.execute(sa.text("DROP FUNCTION IF EXISTS gc_restrict_destination_exam_order_update()"))
         op.execute(sa.text("DROP TRIGGER IF EXISTS trg_clinical_note_append_only ON clinical_notes"))
