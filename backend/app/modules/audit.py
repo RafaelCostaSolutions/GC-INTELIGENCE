@@ -31,7 +31,7 @@ def record_audit(
 def _audit_orm_mutations(session, flush_context, instances):
     actor_id = session.info.get("actor_user_id")
     for obj in list(session.new) + list(session.dirty) + list(session.deleted):
-        if isinstance(obj, AuditEvent) or obj.__class__.__name__ in {"FinanceTransaction", "RolePermissionGrant", "ReportJob", "WebhookEndpoint", "IntegrationEvent"}:
+        if isinstance(obj, AuditEvent) or obj.__class__.__name__ in {"User", "FinanceTransaction", "RolePermissionGrant", "ReportJob", "WebhookEndpoint", "IntegrationEvent"}:
             continue
         tenant_id = getattr(obj, "hospital_id", None) or session.info.get("hospital_id")
         if not tenant_id:
