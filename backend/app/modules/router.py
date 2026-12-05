@@ -149,7 +149,7 @@ def update_finance(
     row = db.query(FinanceTransaction).filter_by(id=transaction_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Lançamento financeiro")
-    before = {"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status, "paid_at": row.paid_at.isoformat() if row.paid_at else None}
+    before = {"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status, "paid_at": row.paid_at.isoformat() if row.paid_at else None, "reference": row.reference}
     changes = body.model_dump(exclude_unset=True)
     previous_status = row.status
     for key, value in changes.items():
@@ -161,7 +161,7 @@ def update_finance(
     else:
         # A payment timestamp must not survive a transition out of the paid state.
         row.paid_at = None
-    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={"status": row.status, "paid_at": row.paid_at.isoformat() if row.paid_at else None}, request=request)
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status, "paid_at": row.paid_at.isoformat() if row.paid_at else None, "reference": row.reference}, request=request)
     db.commit()
     db.refresh(row)
     return row
