@@ -104,6 +104,8 @@ export async function logout(): Promise<void> {
         body: JSON.stringify({ refresh_token: refreshToken }),
       }, accessToken);
     }
+  } catch {
+    // Local logout must complete even if the network is unavailable.
   } finally {
     clearTokens();
   }
