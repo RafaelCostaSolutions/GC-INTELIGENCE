@@ -152,7 +152,8 @@ def update_finance(
     changes = body.model_dump(exclude_unset=True)
     previous_status = row.status
     for key, value in changes.items():
-        setattr(row, key, value)
+        if value is not None or key in {"reference", "notes"}:
+            setattr(row, key, value)
     if row.status == "paid":
         if previous_status != "paid" or row.paid_at is None:
             row.paid_at = datetime.now(UTC)
@@ -446,7 +447,7 @@ def enqueue_integration_event(
 
 @router.post("/integrations/events/{event_id}/retry", status_code=202)
 def retry_integration_event(
-    event_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    event_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(Role.ADMIN.value)),
 ):
     row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).first()
@@ -454,9 +455,16 @@ def retry_integration_event(
         raise not_found("Evento de integração")
     if row.status == "delivered":
         raise ApiError(409, "CONFLICT", "Evento já foi entregue")
+    previous = {"status": row.status, "attempts": row.attempts}
     row.status = "queued"
     row.attempts = 0
     row.last_error_code = None
     row.next_attempt_at = None
+    record_audit(
+        db, hospital_id=tenant, actor_user_id=user.id,
+        action="integration.event.retried", resource_type="integration_event",
+        resource_id=row.id, before_data=previous,
+        after_data={"status": "queued", "attempts": 0}, request=request,
+    )
     db.commit()
     return {"id": row.id, "status": row.status}
