@@ -8,7 +8,7 @@ import { Kpi } from "./components/Kpi";
 import { ProfileMenu } from "./components/ProfileMenu";
 import { Section } from "./components/Section";
 import { Topbar } from "./components/Topbar";
-import { PAGE_DATA, PREDICTIVE_ALERTS, SEED_PATIENTS, onlyDigits } from "./data/clinica";
+import { PAGE_DATA, PREDICTIVE_ALERTS, onlyDigits } from "./data/clinica";
 import { COLORS, GLOBAL_AI, INITIAL_ALERTS, SECTORS, SECTOR_DETAILS, money, norm, tipStyle } from "./data/comum";
 import { isAllSectorsQuery, pickSuggestions, sectorIdForQuery } from "./lib/comum";
 import { AtendimentoModule } from "./modules/clinica/atendimento/index";
@@ -40,7 +40,14 @@ import { type Patient, type PredictiveAlert } from "./types/clinica";
 import { type AiSuggestion, type View } from "./types/comum";
 
 export default function App() {
-
+  const [authReady, setAuthReady] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  useEffect(() => {
+    setOnAuthExpired(() => setAuthSession(null));
+    refreshSession().then(session => setAuthSession(session)).finally(() => setAuthReady(true));
+    return () => setOnAuthExpired(null);
+  }, []);
+  async function signOut() { await logout(); setAuthSession(null); }
 
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [view, setView] = useState<View>({ kind: "home" });
@@ -50,7 +57,6 @@ export default function App() {
   const [alerts, setAlerts] = useState(INITIAL_ALERTS);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [snoozed, setSnoozed] = useState<Set<string>>(new Set());
-  const [recordMap, setRecordMap] = useState<Record<string, string>>({});
   const [bellOpen, setBellOpen] = useState(false);
   const [severity, setSeverity] = useState("Todas");
   const [sectorFilter, setSectorFilter] = useState("Todos");
@@ -64,20 +70,17 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [notice, setNotice] = useState("");
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
-  const [profileRecordId, setProfileRecordId] = useState<string | null>(null);
   const [historySaving, setHistorySaving] = useState(true);
-  const [patients, setPatients] = useState<Patient[]>(SEED_PATIENTS);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
 
   async function saveProfile(patch: { historySaving?: boolean }) {
-    const value = { historySaving: patch.historySaving !== undefined ? patch.historySaving : historySaving, updatedAt: new Date().toISOString() };
+    const value = { historySaving: patch.historySaving !== undefined ? patch.historySaving : historySaving };
     try {
-      if (profileRecordId) await api("records.replace", { collection: "gottcured_profile", id: profileRecordId, value });
-      else { const created: any = await api("records.create", { collection: "gottcured_profile", value, idempotency_key: "gottcured-profile-main" }); if (created?.id) setProfileRecordId(created.id); }
+      await preferencesApi.set("profile", value);
       if (patch.historySaving !== undefined) setHistorySaving(patch.historySaving);
-    } catch {
-      if (patch.historySaving !== undefined) setHistorySaving(patch.historySaving);
-      setNotice("Preferência aplicada nesta sessão. A sincronização será tentada novamente.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Não foi possível salvar a preferência.");
     }
   }
   const [saving, setSaving] = useState(false);
@@ -89,74 +92,83 @@ export default function App() {
   const toastTimer = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!authSession) return;
     let alive = true;
     (async () => {
       try {
-        const data: any = await api("records.list", { collection: "gottcured_profile" });
-        if (!alive || !data?.records?.length) return;
-        const v = data.records[0].value || {};
-        setProfileRecordId(data.records[0].id);
-        if (typeof v.historySaving === "boolean") setHistorySaving(v.historySaving);
-      } catch { }
+        const data = await preferencesApi.get("profile");
+        if (alive && typeof data.value?.historySaving === "boolean") setHistorySaving(data.value.historySaving as boolean);
+      } catch (error) {
+        if (alive) setNotice(error instanceof Error ? error.message : "Falha ao carregar preferências.");
+      }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [authSession]);
 
   useEffect(() => {
+    if (!authSession) return;
     let alive = true;
     (async () => {
       try {
-        const data: any = await api("records.list", { collection: "gottcured_alert_state" });
-        if (!alive || !data?.records) return;
-        const read = new Set<string>(); const snooze = new Set<string>(); const map: Record<string, string> = {};
-        for (const r of data.records) { const v = r.value || {}; if (v.alertId) { map[v.alertId] = r.id; if (v.status === "read") read.add(v.alertId); if (v.status === "snoozed") snooze.add(v.alertId); if (v.status === "ignored") setIgnoredIds(prev => new Set(prev).add(v.alertId)); if (v.status === "resolved") setResolvedIds(prev => new Set(prev).add(v.alertId)); if (v.status === "done") setPredictiveDone(prev => new Set(prev).add(v.alertId)); } }
-        setReadIds(read); setSnoozed(snooze); setRecordMap(map);
-      } catch { }
+        const rows = await alertsApi.list();
+        if (!alive) return;
+        const read = new Set<string>();
+        const snooze = new Set<string>();
+        const ignored = new Set<string>();
+        const resolved = new Set<string>();
+        const done = new Set<string>();
+        for (const row of rows) {
+          if (row.status === "read") read.add(row.alert_id);
+          if (row.status === "snoozed") snooze.add(row.alert_id);
+          if (row.status === "ignored") ignored.add(row.alert_id);
+          if (row.status === "resolved") resolved.add(row.alert_id);
+          if (row.status === "done") done.add(row.alert_id);
+        }
+        setReadIds(read);
+        setSnoozed(snooze);
+        setIgnoredIds(ignored);
+        setResolvedIds(resolved);
+        setPredictiveDone(done);
+      } catch (error) {
+        if (alive) setNotice(error instanceof Error ? error.message : "Falha ao carregar alertas.");
+      }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [authSession]);
 
-  // Carrega pacientes salvos e mescla com os exemplos (sem duplicar)
   useEffect(() => {
+    if (!authSession) return;
     let alive = true;
     (async () => {
       try {
-        const data: any = await api("records.list", { collection: "gottcured_patients" });
-        if (!alive || !data?.records?.length) return;
-        setPatients(prev => {
-          const byId = new Map(prev.map(p => [p.id, p]));
-          for (const r of data.records) {
-            const v = r.value || {};
-            if (!v.id || !v.name) continue;
-            const existing = byId.get(v.id);
-            byId.set(v.id, { ...(existing || {}), ...v, recordId: r.id } as Patient);
-          }
-          return Array.from(byId.values());
-        });
-      } catch { }
+        const data = await patientsApi.list();
+        if (alive) setPatients(data);
+      } catch (error) {
+        if (alive) setNotice(error instanceof Error ? error.message : "Falha ao carregar pacientes.");
+      }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [authSession]);
 
-  async function addPatient(p: Patient) {
+  async function addPatient(patient: Patient) {
     try {
-      const created: any = await api("records.create", { collection: "gottcured_patients", value: { ...p, createdAt: new Date().toISOString() }, idempotency_key: `gottcured-patient-${p.id}` });
-      setPatients(prev => [...prev, { ...p, recordId: created?.id }]);
-      setNotice(`Paciente ${p.name} cadastrado com sucesso.`);
-    } catch {
-      setPatients(prev => [...prev, p]);
-      setNotice(`Paciente ${p.name} cadastrado nesta sessão. A sincronização será tentada novamente.`);
+      const saved = await patientsApi.create(patient);
+      setPatients(prev => [...prev, saved]);
+      setNotice(`Paciente ${saved.name} cadastrado no servidor.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Não foi possível cadastrar o paciente.");
+      throw error;
     }
   }
-  async function updatePatient(p: Patient) {
-    setPatients(prev => prev.map(x => x.id === p.id ? p : x));
+
+  async function updatePatient(patient: Patient) {
     try {
-      if (p.recordId) await api("records.replace", { collection: "gottcured_patients", id: p.recordId, value: { ...p, recordId: undefined } });
-      else {
-        const created: any = await api("records.create", { collection: "gottcured_patients", value: { ...p, recordId: undefined }, idempotency_key: `gottcured-patient-${p.id}` });
-        if (created?.id) setPatients(prev => prev.map(x => x.id === p.id ? { ...x, recordId: created.id } : x));
-      }
-    } catch { }
+      const saved = await patientsApi.update(patient);
+      setPatients(prev => prev.map(item => item.id === saved.id ? saved : item));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Não foi possível atualizar o paciente.");
+      throw error;
+    }
   }
 
   useEffect(() => {
@@ -170,29 +182,32 @@ export default function App() {
   async function persistAlert(alertId: string, status: "read" | "snoozed" | "open" | "ignored" | "resolved" | "done") {
     setSaving(true);
     try {
-      const value = { alertId, status, updatedAt: new Date().toISOString() };
-      const existing = recordMap[alertId];
-      if (existing) await api("records.replace", { collection: "gottcured_alert_state", id: existing, value });
-      else {
-        const created: any = await api("records.create", { collection: "gottcured_alert_state", value, idempotency_key: `gottcured-alert-${alertId}` });
-        if (created?.id) setRecordMap((m) => ({ ...m, [alertId]: created.id }));
-      }
+      await alertsApi.set(alertId, status);
       setNotice(status === "read" ? "Alerta marcado como lido." : status === "snoozed" ? "Alerta adiado para o próximo turno." : status === "ignored" ? "Previsão ignorada." : status === "resolved" ? "Previsão marcada como resolvida." : status === "done" ? "Ação da previsão registrada como feita." : "Alerta reaberto.");
-    } catch { setNotice("Alteração aplicada nesta sessão. A sincronização será tentada novamente."); }
-    setSaving(false);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Não foi possível salvar o estado do alerta.");
+    } finally {
+      setSaving(false);
+    }
   }
-  function markRead(id: string) { setReadIds((s) => new Set(s).add(id)); setSnoozed((s) => { const n = new Set(s); n.delete(id); return n; }); persistAlert(id, "read"); }
-  function snooze(id: string) { setSnoozed((s) => new Set(s).add(id)); persistAlert(id, "snoozed"); }
+  function markRead(id: string) { setReadIds(s => new Set(s).add(id)); setSnoozed(s => { const next = new Set(s); next.delete(id); return next; }); void persistAlert(id, "read"); }
+  function snooze(id: string) { setSnoozed(s => new Set(s).add(id)); void persistAlert(id, "snoozed"); }
   async function markAll() {
     setSaving(true);
-    const rows = alerts.filter((a) => !readIds.has(a.id)).map((a) => ({ alertId: a.id, status: "read" as const, updatedAt: new Date().toISOString() }));
-    let saved = 0; let error: string | null = null;
-    try { for (const row of rows) { const existing = recordMap[row.alertId]; if (existing) await api("records.replace", { collection: "gottcured_alert_state", id: existing, value: row }); else { const created: any = await api("records.create", { collection: "gottcured_alert_state", value: row, idempotency_key: `gottcured-alert-${row.alertId}` }); if (created?.id) setRecordMap((m) => ({ ...m, [row.alertId]: created.id })); } saved += 1; } } catch (e) { error = e instanceof Error ? e.message : String(e); }
-    let reloadError: string | null = null;
-    try { const data: any = await api("records.list", { collection: "gottcured_alert_state" }); const read = new Set<string>(); const map: Record<string, string> = {}; for (const r of data.records || []) { if (r.value?.status === "read" && r.value?.alertId) read.add(r.value.alertId); if (r.value?.alertId) map[r.value.alertId] = r.id; } setReadIds(read); setRecordMap(map); } catch (e) { reloadError = e instanceof Error ? e.message : String(e); }
-    setSaving(false);
-    setNotice(error || reloadError ? `Salvos: ${saved}. Restantes: ${rows.length - saved}. ${error || reloadError}` : `Todos os ${saved} alertas marcados como lidos.`);
-    if (!error && !reloadError) setReadIds(new Set(alerts.map((a) => a.id)));
+    const pending = alerts.filter(alert => !readIds.has(alert.id));
+    let saved = 0;
+    try {
+      for (const alert of pending) {
+        await alertsApi.set(alert.id, "read");
+        saved += 1;
+      }
+      setReadIds(new Set(alerts.map(alert => alert.id)));
+      setNotice(`Todos os ${saved} alertas foram marcados como lidos.`);
+    } catch (error) {
+      setNotice(`Salvos: ${saved} de ${pending.length}. ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function doSearch(q: string) { const value = q.trim(); if (!value) return; setQuery(value); if (historySaving) setSearchHistory((p) => [value, ...p.filter((h) => h.toLowerCase() !== value.toLowerCase())].slice(0, 5)); setView({ kind: "results", query: value }); window.scrollTo({ top: 0 }); }
@@ -262,6 +277,9 @@ export default function App() {
   const isLabQuery = view.kind === "results" && norm(view.query).includes("laboratorio");
   const summarySector = isLabQuery ? SECTORS[1] : SECTORS[0];
 
+  if (!authReady) return <main className="grid min-h-screen place-items-center text-sm text-[var(--muted)]">Verificando sessão…</main>;
+  if (!authSession) return <LoginScreen onAuthenticated={setAuthSession} />;
+
   return <div data-safe-area-inset-root data-theme={theme} style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)", minHeight: "100vh", color: "var(--ink)" }} className="mac-shell overflow-x-clip">
     {view.kind !== "home" && <Topbar theme={theme} onTheme={() => setTheme(theme === "dark" ? "light" : "dark")} query={query} setQuery={setQuery} onSearch={doSearch} onHome={goHome} unread={unread} onBell={() => setBellOpen((v) => !v)} onNotice={setNotice} historySaving={historySaving} onSaveProfile={saveProfile} onSearchQuery={doSearch} />}
 
@@ -269,7 +287,7 @@ export default function App() {
       <div className="flex items-center justify-between gap-2 pt-3"><span className="mac-traffic" aria-hidden="true"><i /><i /><i /></span><span className="flex items-center gap-2">
         <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="grid h-10 w-10 place-items-center rounded-full border border-[var(--line)] bg-[var(--surface)]" aria-label={theme === "dark" ? "Usar tema claro" : "Usar tema escuro"}>{theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}</button>
         <button onClick={() => setBellOpen((v) => !v)} className="relative grid h-10 w-10 place-items-center rounded-full border border-[var(--line)] bg-[var(--surface)]" aria-label="Abrir alertas"><Bell size={19} />{unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#C83E3E] px-1 text-[11px] font-bold text-white">{unread}</span>}</button>
-        <ProfileMenu onNotice={setNotice} historySaving={historySaving} onSaveProfile={saveProfile} onSearchQuery={doSearch} />
+        <ProfileMenu onNotice={setNotice} historySaving={historySaving} onSaveProfile={saveProfile} onSearchQuery={doSearch} /><button onClick={signOut} className="rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs font-bold">Sair</button>
       </span></div>
       <div className="flex flex-1 flex-col items-center justify-center py-8">
         <img src={logoUrl} alt="GottCured" style={{ background: "transparent" }} className="logo-img w-[min(78vw,430px)] object-contain" />
