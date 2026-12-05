@@ -69,7 +69,7 @@ Aplicar migrations com `alembic upgrade head` antes de iniciar a versão integra
 
 A integração real nesta entrega cobre autenticação, preferências do perfil, estado de alertas, cadastro/atualização/listagem de pacientes e dados de equipe/escala/metas/repasses.
 
-**Os demais módulos de Clínica e Laboratório ainda contêm dados de demonstração e estado local.** Agendamento, pedidos e resultados de exames, prescrições, estoque, coleta, entrega de laudos, WhatsApp, equipamentos, finanças, dashboards e sugestões de IA não devem ser considerados integrados nem usados como fonte operacional. A interface mantém a identificação de dados fictícios para demonstração.
+**Os demais módulos de Clínica e Laboratório continuam em modo demonstrativo.** Agendamento, pedidos e resultados de exames, prescrições, estoque, coleta, entrega de laudos, WhatsApp, equipamentos, finanças, dashboards e sugestões de IA ainda não possuem contratos REST implementados. As chamadas antigas foram isoladas em `src/services/demoOnly.ts`, que não realiza requisições HTTP e rejeita explicitamente a operação. Esses módulos mantêm apenas estado local/dados demonstrativos e não devem ser considerados integrados nem usados como fonte operacional. A interface mantém a identificação de dados fictícios para demonstração.
 
 O campo `clinical_data` preserva dados adicionais do cadastro/prontuário nesta fase; ele não substitui a modelagem normalizada e auditável de consultas, prescrições, exames, sinais vitais e documentos. Esses domínios exigem endpoints, schemas, trilha de auditoria e regras de acesso próprias antes de uso clínico.
 
