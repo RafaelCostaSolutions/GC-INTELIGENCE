@@ -6,9 +6,11 @@ test("home renders and labels demonstration data", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Pesquise" })).toBeVisible();
 });
 
-test("clinic navigation opens patient registration", async ({ page }) => {
+test("clinic search opens the sector and patient registration", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Clínica", exact: true }).last().click();
+  await page.getByRole("textbox", { name: "Pesquise" }).fill("clínica");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await page.getByRole("button", { name: "Abrir Clínica →", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Clínica", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cadastro de Pacientes", exact: true }).first().click();
@@ -16,9 +18,11 @@ test("clinic navigation opens patient registration", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Cadastro de Pacientes", exact: true })).toBeVisible();
 });
 
-test("laboratory navigation opens orders and exams", async ({ page }) => {
+test("laboratory search opens the sector and orders/exams", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Laboratório", exact: true }).last().click();
+  await page.getByRole("textbox", { name: "Pesquise" }).fill("laboratório");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await page.getByRole("button", { name: "Abrir Laboratório →", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Laboratório", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Pedidos e Exames", exact: true }).first().click();
