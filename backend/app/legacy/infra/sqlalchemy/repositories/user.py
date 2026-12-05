@@ -53,7 +53,6 @@ class UserRepository:
                     RefreshToken.revoked.is_(False),
                 )
                 .with_for_update()
-                .with_for_update()
                 .first()
             )
         if row is None:
@@ -93,6 +92,7 @@ class UserRepository:
                     PasswordResetToken.token_hash == hash_token(raw_token),
                     PasswordResetToken.used.is_(False),
                 )
+                .with_for_update()
                 .first()
             )
         if row is None:
