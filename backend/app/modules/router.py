@@ -78,7 +78,7 @@ class ReportRequest(BaseModel):
 
 
 class IntegrationEventRequest(BaseModel):
-    event_type: str = Field(min_length=2, max_length=120)
+    event_type: str = Field(min_length=2, max_length=120, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$")
     payload: dict
 
 
