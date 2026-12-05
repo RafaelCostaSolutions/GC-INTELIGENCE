@@ -308,7 +308,7 @@ def list_audit(
 
 
 @router.get("/reports/{job_id}/download")
-def download_report(job_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value)):
+def download_report(job_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value))):
     from fastapi.responses import Response
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
     if job is None:
