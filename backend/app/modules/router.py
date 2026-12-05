@@ -246,6 +246,8 @@ def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: i
     if row.id == user.id and body.active is False:
         raise ApiError(409, "CONFLICT", "Não é permitido desativar a própria conta")
     changes = body.model_dump(exclude_unset=True)
+    if row.id == user.id and changes.get("role") not in (None, row.role):
+        raise ApiError(409, "CONFLICT", "Não é permitido alterar o próprio perfil")
     if "role" in changes and changes["role"] is not None and not is_valid_role(changes["role"]):
         raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
     if user.role != Role.ADMIN.value and (row.role == Role.ADMIN.value or changes.get("role") == Role.ADMIN.value):
