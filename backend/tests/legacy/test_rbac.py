@@ -146,3 +146,35 @@ def test_gestor_can_manage_users_but_not_role_permissions():
 
     permissions = client.get("/api/v1/admin/permissions", headers=headers)
     assert permissions.status_code == 403
+
+
+
+def test_admin_user_email_uniqueness_is_global_across_tenants():
+    h1 = _hospital("H Duplicate Email 1")
+    h2 = _hospital("H Duplicate Email 2")
+    admin1 = _register(h1, "admin-duplicate-1@teste.com", "admin")
+    admin2 = _register(h2, "admin-duplicate-2@teste.com", "admin")
+
+    created = client.post(
+        "/api/v1/admin/users",
+        headers=_auth(admin1),
+        json={
+            "name": "Conta Compartilhada",
+            "email": "same-global-email@teste.com",
+            "password": "senha123456",
+            "role": "recepcionista",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    duplicate = client.post(
+        "/api/v1/admin/users",
+        headers=_auth(admin2),
+        json={
+            "name": "Duplicada",
+            "email": "same-global-email@teste.com",
+            "password": "senha123456",
+            "role": "recepcionista",
+        },
+    )
+    assert duplicate.status_code == 409
