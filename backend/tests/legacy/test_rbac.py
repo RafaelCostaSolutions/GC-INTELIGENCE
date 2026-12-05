@@ -118,7 +118,7 @@ def test_gestor_can_manage_users_but_not_role_permissions():
         json={
             "name": "Recepcionista",
             "email": "recepcao-nova@teste.com",
-            "password": "senha123456",
+            "password": "senha1234567",
             "role": "recepcionista",
         },
     )
@@ -130,7 +130,7 @@ def test_gestor_can_manage_users_but_not_role_permissions():
         json={
             "name": "Admin indevido",
             "email": "admin-indevido@teste.com",
-            "password": "senha123456",
+            "password": "senha1234567",
             "role": "admin",
         },
     )
@@ -169,7 +169,7 @@ def test_admin_user_email_uniqueness_is_global_across_tenants():
         json={
             "name": "Conta Compartilhada",
             "email": "same-global-email@teste.com",
-            "password": "senha123456",
+            "password": "senha1234567",
             "role": "recepcionista",
         },
     )
@@ -181,7 +181,7 @@ def test_admin_user_email_uniqueness_is_global_across_tenants():
         json={
             "name": "Duplicada",
             "email": "same-global-email@teste.com",
-            "password": "senha123456",
+            "password": "senha1234567",
             "role": "recepcionista",
         },
     )
