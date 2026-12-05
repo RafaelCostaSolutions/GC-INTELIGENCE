@@ -6,21 +6,22 @@ API REST FastAPI em monólito modular. Python em `backend/`; frontend React/Type
 
 Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, Argon2id, Redis 7, boto3, Prometheus Client, pytest, Ruff e mypy.
 
-## Execução local
+## Execução local e implantação com Docker Compose
 
 1. Copie `.env.example` para `.env`.
-2. Configure `SECRET_KEY` e `SIGNING_KEY` diferentes.
+2. Configure `SECRET_KEY` e `SIGNING_KEY` diferentes e fortes. Em produção, substitua também as credenciais de desenvolvimento do PostgreSQL por segredos provisionados no ambiente.
 3. Inicie dependências: `docker compose up -d db redis` (em volume novo, o Postgres cria a role de runtime `gc_app`, sem `BYPASSRLS`). Se já existir um volume `pgdata` anterior, aplique a criação/atualização da role com `docker compose exec -T db psql -U postgres -d gc_intelligence -f /docker-entrypoint-initdb.d/01-roles.sql`.
-4. Instale `pip install -r requirements.txt`.
-5. Aplique o schema com `docker compose --profile tools run --rm migrate`. Esse serviço usa a credencial de migração; o container da API não recebe essa credencial.
-6. Inicie a API: `uvicorn app.main:app --reload`.
-7. Inicie o worker persistente de webhooks em outro processo/container: `python -m app.modules.outbox_worker`.
+4. Instale `pip install -r requirements.txt` se for executar a API fora do Docker.
+5. Aplique o schema com `docker compose --profile tools run --rm migrate`. Esse serviço usa a credencial de migração; os containers da API e do worker não recebem essa credencial.
+6. Inicie API e worker continuamente: `docker compose up -d --build api outbox-worker`.
 
-O worker deve permanecer ativo em produção, usar a mesma configuração de banco da API e executar com a role de runtime não privilegiada. Ele consulta a outbox por instituição, reivindica eventos com lock `SKIP LOCKED`, usa lease de 10 minutos para recuperar trabalhos interrompidos e aplica backoff exponencial com limite de oito tentativas. Pode haver reentrega em caso de falha de processo após o destino receber o webhook; os consumidores devem tratar `X-GC-Event-Id` como chave de idempotência.
+O serviço `outbox-worker` usa a mesma imagem e configuração de banco/Redis da API, executa `python -m app.modules.outbox_worker`, aguarda PostgreSQL e Redis ficarem saudáveis e reinicia automaticamente em caso de encerramento ou falha (`restart: unless-stopped)). Para acompanhar: `docker compose logs -f outbox-worker`. Para verificar o estado: `docker compose ps outbox-worker`. Não execute migrations pelo worker.
+
+O worker consulta a outbox por instituição, reivindica eventos com lock `SKIP LOCKED`, usa lease de 10 minutos para recuperar trabalhos interrompidos e aplica backoff exponencial com limite de oito tentativas. Pode haver reentrega em caso de falha de processo após o destino receber o webhook; os consumidores devem tratar `X-GC-Event-Id` como chave de idempotência. Em produção, mantenha pelo menos uma instância do worker ativa e monitore reinícios e logs.
 
 ## Multi-tenancy
 
-A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos e tokens. A API usa a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
+A tabela `hospitals` cadastra instituições; `institution_type` diferencia hospital, clínica, laboratório diagnóstico e laboratório veterinário. `hospital_id` é a chave canônica de tenant em todas as tabelas institucionais. RLS PostgreSQL protege usuários, pacientes, profissionais, laudos e tokens. A API e o worker usam a role não privilegiada `gc_app`; Alembic usa `MIGRATION_DATABASE_URL` com credencial de migração. Readiness falha se a role de runtime for superuser ou `BYPASSRLS`. O tenant vem da identidade autenticada, nunca de um valor arbitrário enviado pelo cliente.
 
 ## Observabilidade
 
