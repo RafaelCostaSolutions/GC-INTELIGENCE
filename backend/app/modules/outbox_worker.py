@@ -18,7 +18,7 @@ BATCH_SIZE = 50
 def _tenant_ids() -> list[int]:
     discovery = SessionLocal()
     try:
-        return discovery.execute(text("SELECT id FROM hospitals ORDER BY id")).scalars().all()
+        return [int(item) for item in discovery.execute(text("SELECT id FROM hospitals ORDER BY id")).scalars().all()]
     finally:
         discovery.close()
 
