@@ -77,7 +77,7 @@ def test_month_bounds_handle_month_and_year_rollover(today, expected_start, expe
 
 def test_webhook_rejects_header_control_characters():
     with pytest.raises(ValueError, match="webhook_invalid_header"):
-        delivery._validate_headers({"X-GC-Event": "patient.created\\r\\nX-Injected: yes"})
+        delivery._validate_headers({"X-GC-Event": "patient.created\r\nX-Injected: yes"})
 
 
 def test_webhook_accepts_valid_event_header():
