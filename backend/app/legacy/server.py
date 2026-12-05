@@ -35,7 +35,11 @@ from app.legacy.services import storage
 router = APIRouter()
 
 REFRESH_COOKIE_NAME = "gc_refresh_token"
-REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+def _refresh_cookie_path() -> str:
+    from app.core.config import settings as app_settings
+    return app_settings.api_v1_prefix.rstrip("/") + "/auth"
+
 
 
 def _set_refresh_cookie(response: Response, raw_token: str) -> None:
@@ -46,7 +50,7 @@ def _set_refresh_cookie(response: Response, raw_token: str) -> None:
         httponly=True,
         secure=app_settings.environment == "production",
         samesite="lax",
-        path=REFRESH_COOKIE_PATH,
+        path=_refresh_cookie_path(),
         max_age=app_settings.refresh_token_expire_days * 24 * 60 * 60,
     )
 
