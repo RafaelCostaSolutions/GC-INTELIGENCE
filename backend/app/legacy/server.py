@@ -66,7 +66,7 @@ def _clear_refresh_cookie(response: Response) -> None:
     from app.core.config import settings as app_settings
     response.delete_cookie(
         key=REFRESH_COOKIE_NAME,
-        path=REFRESH_COOKIE_PATH,
+        path=_refresh_cookie_path(),
         httponly=True,
         secure=app_settings.environment in {"staging", "production"},
         samesite="lax",
