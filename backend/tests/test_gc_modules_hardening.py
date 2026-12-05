@@ -82,3 +82,24 @@ def test_webhook_rejects_header_control_characters():
 
 def test_webhook_accepts_valid_event_header():
     delivery._validate_headers({"X-GC-Event": "patient.created"})
+
+
+
+def test_outbox_claims_one_event_per_tenant_in_round_robin(monkeypatch):
+    from app.modules import outbox_worker
+
+    queues = {1: [11, 12], 2: [21, 22]}
+    dispatched = []
+    monkeypatch.setattr(outbox_worker, "_tenant_ids", lambda: [1, 2])
+
+    def claim(hospital_id):
+        return queues[hospital_id].pop(0) if queues[hospital_id] else None
+
+    monkeypatch.setattr(outbox_worker, "_claim_one_event", claim)
+    monkeypatch.setattr(
+        outbox_worker, "dispatch_event",
+        lambda event_id, hospital_id: dispatched.append((hospital_id, event_id)),
+    )
+
+    assert outbox_worker.process_due_events(batch_size=4) == 4
+    assert dispatched == [(1, 11), (2, 21), (1, 12), (2, 22)]
