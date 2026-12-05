@@ -9,6 +9,7 @@ import json
 import socket
 import ssl
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
@@ -73,7 +74,7 @@ def _post_pinned_https(url: str, body: bytes, headers: dict[str, str], timeout: 
             host_header = f"[{host}]" if ":" in host else host
             if port != 443:
                 host_header += f":{port}"
-            request_headers = {
+            request_headers: dict[str, str] = {
                 "Host": host_header,
                 "Connection": "close",
                 "Content-Length": str(len(body)),
@@ -106,7 +107,8 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
         if event is None or event.status == "delivered":
             return
         endpoints = db.query(WebhookEndpoint).filter_by(hospital_id=hospital_id, active=True).all()
-        matching = [endpoint for endpoint in endpoints if event.event_type in (endpoint.events or [])]
+        event_type = cast(str, event.event_type)
+        matching = [endpoint for endpoint in endpoints if event_type in (endpoint.events or [])]
         if not matching:
             event.status = "delivered"
             event.next_attempt_at = None
@@ -114,7 +116,7 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
             db.commit()
             return
         body = json.dumps(
-            {"id": event.id, "type": event.event_type,
+            {"id": event.id, "type": event_type,
              "occurred_at": event.created_at.isoformat() if event.created_at else None,
              "data": event.payload},
             separators=(",", ":"), ensure_ascii=False,
@@ -126,7 +128,7 @@ def dispatch_event(event_id: int, hospital_id: int) -> None:
                 signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
                 _post_pinned_https(endpoint.url, body, {
                     "Content-Type": "application/json",
-                    "X-GC-Event": event.event_type,
+                    "X-GC-Event": event_type,
                     "X-GC-Event-Id": str(event.id),
                     "X-GC-Signature": "sha256=" + signature,
                 })
