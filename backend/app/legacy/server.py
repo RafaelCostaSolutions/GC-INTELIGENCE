@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -25,25 +25,64 @@ from app.legacy.schema.schemas import (
     LoginRequest,
     Patient,
     Professional,
-    RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
-    TokenResponse,
+    AuthResponse,
     UserOut,
 )
 from app.legacy.services import storage
 
 router = APIRouter()
 
+REFRESH_COOKIE_NAME = "gc_refresh_token"
+
+def _refresh_cookie_path() -> str:
+    from app.core.config import settings as app_settings
+    return app_settings.api_v1_prefix.rstrip("/") + "/auth"
+
+
+
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    from app.core.config import settings as app_settings
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        secure=app_settings.environment in {"staging", "production"},
+        samesite="lax",
+        path=_refresh_cookie_path(),
+        max_age=app_settings.refresh_token_expire_days * 24 * 60 * 60,
+    )
+
+
+def _validate_auth_origin(request: Request) -> None:
+    from app.core.config import settings as app_settings
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") not in {item.rstrip("/") for item in app_settings.cors_origins}:
+        raise ApiError(403, "FORBIDDEN", "Origem não autorizada para operação de sessão")
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    from app.core.config import settings as app_settings
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=_refresh_cookie_path(),
+        httponly=True,
+        secure=app_settings.environment in {"staging", "production"},
+        samesite="lax",
+    )
+
+
+
 
 # ---------- AUTH (GC-3) ----------
 
-@router.post("/auth/register", status_code=201, response_model=TokenResponse)
-def register(body: RegisterRequest, db: Session = Depends(get_db)):
+@router.post("/auth/register", status_code=201, response_model=AuthResponse)
+def register(body: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     from app.core.config import settings as app_settings
     if app_settings.environment == "production" or not app_settings.auth_allow_public_registration:
         raise ApiError(403, "FORBIDDEN", "Cadastro público desabilitado")
-    return auth_service.register_user(
+    tokens = auth_service.register_user(
         db,
         hospital_id=body.hospital_id,
         name=body.name,
@@ -51,21 +90,41 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         password=body.password,
         role=body.role,
     )
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
-@router.post("/auth/login", response_model=TokenResponse)
-def login(body: LoginRequest, db: Session = Depends(get_db)):
-    return auth_service.login(db, body.email, body.password)
+@router.post("/auth/login", response_model=AuthResponse)
+def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    tokens = auth_service.login(db, body.email, body.password, request.client.host if request.client else None)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
-@router.post("/auth/refresh", response_model=TokenResponse)
-def refresh_token(body: RefreshRequest, db: Session = Depends(get_db)):
-    return auth_service.refresh(db, body.refresh_token)
+@router.post("/auth/refresh", response_model=AuthResponse)
+def refresh_token(
+    request: Request, response: Response,
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
+    _validate_auth_origin(request)
+    if not refresh_token:
+        raise ApiError(401, "UNAUTHORIZED", "Cookie de renovação ausente")
+    tokens = auth_service.refresh(db, refresh_token)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
 @router.post("/auth/logout")
-def logout(body: RefreshRequest, db: Session = Depends(get_db)):
-    auth_service.logout(db, body.refresh_token)
+def logout(
+    request: Request, response: Response,
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
+    _validate_auth_origin(request)
+    if refresh_token:
+        auth_service.logout(db, refresh_token)
+    _clear_refresh_cookie(response)
     return {"message": "Sessão encerrada"}
 
 
@@ -87,7 +146,7 @@ def me(user: User = Depends(get_current_user)):
 
 # ---------- FINANCE (GC-4) ----------
 
-@router.get("/finance/summary", response_model=FinanceSummary)
+@router.get("/finance/summary-legacy", response_model=FinanceSummary)
 def finance_summary(
     hospital_id: int = Depends(current_hospital),
     user: User = Depends(require_permission(Permission.FINANCE_READ.value)),

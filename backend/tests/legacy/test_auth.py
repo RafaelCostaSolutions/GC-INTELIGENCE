@@ -32,7 +32,9 @@ def _register(hospital_id: int, email: str = "gestor@teste.com", password: str =
         },
     )
     assert r.status_code == 201, r.text
-    return r.json()
+    result = r.json()
+    result["refresh_token"] = r.cookies.get("gc_refresh_token")
+    return result
 
 
 def test_login_works():
@@ -44,7 +46,12 @@ def test_login_works():
     body = r.json()
     assert body["token_type"] == "bearer"
     assert body["access_token"]
-    assert body["refresh_token"]
+    assert "refresh_token" not in body
+    assert r.cookies.get("gc_refresh_token")
+    cookie_header = r.headers.get("set-cookie", "").lower()
+    assert "httponly" in cookie_header
+    assert "samesite=lax" in cookie_header
+    assert "path=/api/v1/auth" in cookie_header
     assert body["expires_in"] == settings.access_token_expire_minutes * 60
     assert body["user"]["email"] == "login@teste.com"
     assert body["user"]["hospital_id"] == h
@@ -85,17 +92,19 @@ def test_access_token_expires_and_refresh_renews():
     assert me.json()["code"] == "UNAUTHORIZED"
 
     # Refresh issues a new valid pair
-    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    r = client.post("/api/v1/auth/refresh")
     assert r.status_code == 200, r.text
     new_tokens = r.json()
+    new_refresh = r.cookies.get("gc_refresh_token")
     assert new_tokens["access_token"] != tokens["access_token"]
-    assert new_tokens["refresh_token"] != tokens["refresh_token"]  # rotated
+    assert new_refresh and new_refresh != tokens["refresh_token"]  # rotated
+    assert "refresh_token" not in new_tokens
 
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_tokens['access_token']}"})
     assert me.status_code == 200
 
     # Old refresh token must be rejected (rotation)
-    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    r = client.post("/api/v1/auth/refresh", cookies={"gc_refresh_token": tokens["refresh_token"]})
     assert r.status_code == 401
 
 
@@ -103,16 +112,16 @@ def test_logout_revokes_refresh():
     h = _create_hospital("H Logout")
     tokens = _register(h, email="logout@teste.com", password="senha12345")
 
-    r = client.post("/api/v1/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+    r = client.post("/api/v1/auth/logout")
     assert r.status_code == 200
 
-    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    r = client.post("/api/v1/auth/refresh", cookies={"gc_refresh_token": tokens["refresh_token"]})
     assert r.status_code == 401
 
 
 def test_forgot_and_reset_password():
     h = _create_hospital("H Reset")
-    _register(h, email="reset@teste.com", password="senha12345")
+    tokens = _register(h, email="reset@teste.com", password="senha12345")
 
     r = client.post("/api/v1/auth/forgot-password", json={"email": "reset@teste.com"})
     assert r.status_code == 200
@@ -126,6 +135,26 @@ def test_forgot_and_reset_password():
         json={"token": body["reset_token"], "new_password": "novaSenha99"},
     )
     assert r.status_code == 200, r.text
+
+    from app.db.session import SessionLocal
+    from app.modules.models import AuditEvent
+    audit_db = SessionLocal()
+    try:
+        reset_audit = audit_db.query(AuditEvent).filter_by(
+            hospital_id=h, action="auth.password_reset", resource_id=str(tokens["user"]["id"])
+        ).first()
+        assert reset_audit is not None
+    finally:
+        audit_db.close()
+
+    # Reset tokens are one-time and all existing refresh sessions are revoked.
+    reused = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": body["reset_token"], "new_password": "outraSenha88"},
+    )
+    assert reused.status_code == 400
+    revoked = client.post("/api/v1/auth/refresh", cookies={"gc_refresh_token": tokens["refresh_token"]})
+    assert revoked.status_code == 401
 
     # Old password fails, new works
     assert client.post("/api/v1/auth/login", json={"email": "reset@teste.com", "password": "senha12345"}).status_code == 401
@@ -146,3 +175,15 @@ def test_jwt_scopes_hospital_on_patients():
     listed = client.get("/api/v1/patients", headers=headers)
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+
+
+
+def test_refresh_cookie_rejects_untrusted_origin():
+    h = _create_hospital("H CSRF")
+    tokens = _register(h, email="csrf@teste.com")
+    response = client.post(
+        "/api/v1/auth/refresh",
+        cookies={"gc_refresh_token": tokens["refresh_token"]},
+        headers={"Origin": "https://attacker.invalid"},
+    )
+    assert response.status_code == 403

@@ -71,6 +71,8 @@ def test_all_tenant_tables_have_forced_rls_and_expected_policies():
     expected = {
         "users", "refresh_tokens", "password_reset_tokens",
         "patients", "professionals", "laudo_files",
+        "role_permission_grants", "finance_transactions", "audit_events",
+        "report_jobs", "webhook_endpoints", "integration_events",
     }
     try:
         with engine.connect() as conn:
@@ -107,6 +109,8 @@ def test_runtime_role_is_non_privileged_and_has_required_grants():
     tenant_tables = (
         "users", "refresh_tokens", "password_reset_tokens",
         "patients", "professionals", "laudo_files",
+        "role_permission_grants", "finance_transactions", "audit_events",
+        "report_jobs", "webhook_endpoints", "integration_events",
     )
     try:
         with engine.connect() as conn:

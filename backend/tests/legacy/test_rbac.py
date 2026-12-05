@@ -101,3 +101,95 @@ def test_admin_has_all_critical_permissions():
         json={"exam_id": "EX-ADM", "conclusion": "OK"},
     )
     assert r.status_code == 200
+
+
+
+def test_gestor_can_manage_users_but_not_role_permissions():
+    h = _hospital("H Gestor User Management")
+    gestor = _register(h, "gestor-users@teste.com", "gestor")
+    headers = _auth(gestor)
+
+    listed = client.get("/api/v1/admin/users", headers=headers)
+    assert listed.status_code == 200, listed.text
+
+    created = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "name": "Recepcionista",
+            "email": "recepcao-nova@teste.com",
+            "password": "senha1234567",
+            "role": "recepcionista",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    promoted = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "name": "Admin indevido",
+            "email": "admin-indevido@teste.com",
+            "password": "senha1234567",
+            "role": "admin",
+        },
+    )
+    assert promoted.status_code == 403
+
+    created_user_id = created.json()["id"]
+    updated = client.patch(
+        f"/api/v1/admin/users/{created_user_id}",
+        headers=headers,
+        json={"role": "enfermeiro"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert "password_hash" not in updated.json()
+
+    promote_existing = client.patch(
+        f"/api/v1/admin/users/{created_user_id}",
+        headers=headers,
+        json={"role": "admin"},
+    )
+    assert promote_existing.status_code == 403
+
+    self_promote = client.patch(
+        f"/api/v1/admin/users/{gestor['user']['id']}",
+        headers=headers,
+        json={"role": "medico"},
+    )
+    assert self_promote.status_code == 409
+
+    permissions = client.get("/api/v1/admin/permissions", headers=headers)
+    assert permissions.status_code == 403
+
+
+
+def test_admin_user_email_uniqueness_is_global_across_tenants():
+    h1 = _hospital("H Duplicate Email 1")
+    h2 = _hospital("H Duplicate Email 2")
+    admin1 = _register(h1, "admin-duplicate-1@teste.com", "admin")
+    admin2 = _register(h2, "admin-duplicate-2@teste.com", "admin")
+
+    created = client.post(
+        "/api/v1/admin/users",
+        headers=_auth(admin1),
+        json={
+            "name": "Conta Compartilhada",
+            "email": "same-global-email@teste.com",
+            "password": "senha1234567",
+            "role": "recepcionista",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    duplicate = client.post(
+        "/api/v1/admin/users",
+        headers=_auth(admin2),
+        json={
+            "name": "Duplicada",
+            "email": "same-global-email@teste.com",
+            "password": "senha1234567",
+            "role": "recepcionista",
+        },
+    )
+    assert duplicate.status_code == 409
