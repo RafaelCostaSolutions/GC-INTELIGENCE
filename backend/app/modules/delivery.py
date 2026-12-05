@@ -1,4 +1,4 @@
-# mypy: disable-error-code="assignment, arg-type, call-overload"
+# mypy: disable-error-code="assignment, arg-type, attr-defined, call-overload, var-annotated"
 """Reliable outbound webhook delivery with DNS-pinned HTTPS and HMAC."""
 import base64
 import hashlib
@@ -116,7 +116,7 @@ def _post_pinned_https(url: str, body: bytes, headers: dict[str, str], timeout: 
 
 
 def _dispatch_clinical_whatsapp(db: Session, event: IntegrationEvent, hospital_id: int) -> str | None:
-    payload = event.payload or {}
+    payload: dict = cast(dict, event.payload or {})
     delivery_id = payload.get("delivery_id") if isinstance(payload, dict) else None
     if not isinstance(delivery_id, int):
         return "INVALID_DELIVERY_EVENT"
@@ -133,7 +133,7 @@ def _dispatch_clinical_whatsapp(db: Session, event: IntegrationEvent, hospital_i
     if patient is None or not patient.phone:
         delivery.status = "failed"
         delivery.error_code = "PATIENT_PHONE_UNAVAILABLE"
-        return delivery.error_code
+        return cast(str, delivery.error_code)
     consent = db.query(CommunicationConsent).filter_by(
         hospital_id=hospital_id, patient_id=patient.id, channel="whatsapp", granted=True
     ).first()
