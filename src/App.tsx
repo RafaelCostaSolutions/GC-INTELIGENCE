@@ -156,6 +156,7 @@ export default function App() {
       const saved = await patientsApi.create(patient);
       setPatients(prev => [...prev, saved]);
       setNotice(`Paciente ${saved.name} cadastrado no servidor.`);
+      return saved;
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Não foi possível cadastrar o paciente.");
       throw error;
