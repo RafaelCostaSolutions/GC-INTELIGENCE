@@ -6,6 +6,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import re
 import socket
 import ssl
 from datetime import UTC, datetime, timedelta
@@ -58,6 +59,9 @@ def _post_pinned_https(url: str, body: bytes, headers: dict[str, str], timeout: 
         raise ValueError("webhook_requires_safe_https_url")
     host = parsed.hostname
     port = parsed.port or 443
+    for name, value in headers.items():
+        if not re.fullmatch(r"[!#$%&'*+\\-.^_`|~0-9A-Za-z]+", name) or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("webhook_invalid_header")
     addresses = _resolve_public_addresses(host, port)
     context = ssl.create_default_context()
     last_error = None
