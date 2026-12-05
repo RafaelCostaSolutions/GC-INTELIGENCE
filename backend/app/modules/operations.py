@@ -193,6 +193,7 @@ def update_maintenance(
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(*MANAGERS)),
 ):
+    # Lock the row so concurrent requests cannot bypass lifecycle validation.
     row = (
         db.query(PreventiveMaintenance)
         .filter_by(id=maintenance_id, hospital_id=tenant)
