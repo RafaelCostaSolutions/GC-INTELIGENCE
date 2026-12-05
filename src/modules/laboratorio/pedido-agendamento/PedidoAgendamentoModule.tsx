@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import { fmtDate } from "../../../data/clinica";
 import { money, norm } from "../../../data/comum";
 import { SEED_EXAMS } from "../../../data/laboratorio";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { type Patient } from "../../../types/clinica";
 import { LAB_CANCEL_MOTIVES, LAB_COLLECTORS, LAB_PRIORITY_RANK, LAB_PRIORITY_STYLE, LAB_RESCHEDULE_MOTIVES, LAB_ROOMS, LAB_SEED_ORDERS, LAB_TARGET } from "./dados";
 import { type LabCollection, type LabOrder, type LabOrderStatus, type LabPriority } from "./tipos";
@@ -43,8 +43,8 @@ export function PedidoAgendamentoModule({ patients, onNotice }: { patients: Pati
   const [cancelDetail, setCancelDetail] = useState("");
   const inputCls = "w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm outline-none";
   const labelCls = "block text-sm font-bold";
-  useEffect(() => { let alive = true; (async () => { try { const d: any = await api("records.list", { collection: "gottcured_lab_pedidos" }); if (alive && d?.records?.length) setOrders(d.records.map((r: any) => ({ ...r.value, recordId: r.id }))); } catch { } })(); return () => { alive = false; }; }, []);
-  async function persistOrder(order: LabOrder) { const value = { ...order, recordId: undefined }; try { if (order.recordId) await api("records.replace", { collection: "gottcured_lab_pedidos", id: order.recordId, value }); else { const created: any = await api("records.create", { collection: "gottcured_lab_pedidos", value, idempotency_key: `gottcured-lab-pedido-${order.id}` }); if (created?.id) setOrders(prev => prev.map(x => x.id === order.id ? { ...x, recordId: created.id } : x)); } } catch { } }
+  useEffect(() => { let alive = true; (async () => { try { const d: any = await demoOnly("records.list", { collection: "gottcured_lab_pedidos" }); if (alive && d?.records?.length) setOrders(d.records.map((r: any) => ({ ...r.value, recordId: r.id }))); } catch { } })(); return () => { alive = false; }; }, []);
+  async function persistOrder(order: LabOrder) { const value = { ...order, recordId: undefined }; try { if (order.recordId) await demoOnly("records.replace", { collection: "gottcured_lab_pedidos", id: order.recordId, value }); else { const created: any = await demoOnly("records.create", { collection: "gottcured_lab_pedidos", value, idempotency_key: `gottcured-lab-pedido-${order.id}` }); if (created?.id) setOrders(prev => prev.map(x => x.id === order.id ? { ...x, recordId: created.id } : x)); } } catch { } }
   function updateOrder(next: LabOrder) { setOrders(prev => prev.map(x => x.id === next.id ? next : x)); persistOrder(next); }
   const clinicDerived: LabOrder[] = useMemo(() => patients.flatMap(p => (p.orders || []).filter(o => o.kind === "Exame laboratorial" || o.kind === "Exame de imagem").map(o => {
     const mappedStatus: LabOrderStatus = o.status === "Solicitado" ? "Solicitado" : o.status === "Coletado" || o.status === "Em análise" || o.status === "Resultado disponível" || o.status === "Avaliado" ? "Coletado" : "Solicitado";
@@ -66,14 +66,14 @@ export function PedidoAgendamentoModule({ patients, onNotice }: { patients: Pati
     if (!formDate) { onNotice("Informe a data do pedido."); return; }
     const needsAuth = eligibility.needsAuth;
     const order: LabOrder = { id: `lab-ped-${Date.now()}`, numero: `LAB-2026-${1044 + orders.length}`, patientId: formPatientObj.id, patientName: formPatientObj.name, convenio: formConvenio, doctor: formDoctor.trim(), exams: formExams, date: formDate, notes: formNotes.trim(), priority: formPriority, status: needsAuth ? "Aguardando autorização" : "Solicitado", origin: "Laboratório", authNeeded: needsAuth, authStatus: needsAuth ? "Aguardando autorização" : "Não necessária", history: [{ at: new Date().toLocaleString("pt-BR"), action: "Pedido criado", motive: "Registro no Laboratório" }, ...(needsAuth ? [{ at: new Date().toLocaleString("pt-BR"), action: "Autorização solicitada", motive: "Convênio exige autorização" }] : [])] };
-    setSaving(true); setOrders(prev => [order, ...prev]); try { const created: any = await api("records.create", { collection: "gottcured_lab_pedidos", value: { ...order, recordId: undefined }, idempotency_key: `gottcured-lab-pedido-${order.id}` }); if (created?.id) setOrders(prev => prev.map(x => x.id === order.id ? { ...x, recordId: created.id } : x)); } catch { } setSaving(false);
+    setSaving(true); setOrders(prev => [order, ...prev]); try { const created: any = await demoOnly("records.create", { collection: "gottcured_lab_pedidos", value: { ...order, recordId: undefined }, idempotency_key: `gottcured-lab-pedido-${order.id}` }); if (created?.id) setOrders(prev => prev.map(x => x.id === order.id ? { ...x, recordId: created.id } : x)); } catch { } setSaving(false);
     setFormExams([]); setFormNotes(""); setShowForm(false);
     onNotice(needsAuth ? `Pedido ${order.numero} criado — aguardando autorização do convênio. O agendamento fica bloqueado até a liberação.` : `Pedido ${order.numero} criado com status Solicitado.`);
   }
   async function ensureEditable(order: LabOrder): Promise<LabOrder> {
     if (!order.id.startsWith("clin-")) return order;
     const copy: LabOrder = { ...order, id: `lab-ped-${Date.now()}`, numero: `LAB-2026-${1044 + orders.length}`, history: [...order.history, { at: new Date().toLocaleString("pt-BR"), action: "Pedido assumido no Laboratório", motive: "Vindo da Clínica — controle no Laboratório" }] };
-    setOrders(prev => [copy, ...prev]); try { const created: any = await api("records.create", { collection: "gottcured_lab_pedidos", value: { ...copy, recordId: undefined }, idempotency_key: `gottcured-lab-pedido-${copy.id}` }); if (created?.id) setOrders(prev => prev.map(x => x.id === copy.id ? { ...x, recordId: created.id } : x)); } catch { }
+    setOrders(prev => [copy, ...prev]); try { const created: any = await demoOnly("records.create", { collection: "gottcured_lab_pedidos", value: { ...copy, recordId: undefined }, idempotency_key: `gottcured-lab-pedido-${copy.id}` }); if (created?.id) setOrders(prev => prev.map(x => x.id === copy.id ? { ...x, recordId: created.id } : x)); } catch { }
     return copy;
   }
   async function scheduleCollection(orderId?: string) {
