@@ -41,7 +41,7 @@ Upload valida o conteúdo real (PDF/PNG/JPEG/texto), tamanho e hash. Storage loc
 - RBAC: perfis institucionais existentes com permissões padrão e overrides por instituição; administração de usuários e permissões restrita ao perfil `admin`.
 - Financeiro: lançamentos de receita/despesa, status, vencimento, filtros e resumo de valores efetivamente pagos. O resumo diferencia o período consultado do mês corrente; indicadores mensais usam `paid_at`. A transição de `paid` para outro status limpa `paid_at`. Não substitui contabilidade/faturamento fiscal.
 - Auditoria: eventos tenant-scoped, captura de alterações ORM sem copiar valores clínicos e trilha append-only no PostgreSQL.
-- Relatórios: jobs de relatórios de auditoria/financeiro com exportação CSV, XLSX e PDF sob demanda.
+- Relatórios: jobs persistidos de auditoria/financeiro com exportação CSV, XLSX e PDF. O POST registra a solicitação; a geração é síncrona no primeiro GET `/reports/{id}/download`. Ainda não há worker dedicado para geração assíncrona de relatórios.
 - Integrações: webhooks HTTPS assinados com HMAC-SHA256, segredo criptografado com `SECRET_KEY`, outbox persistente e worker dedicado. O dispatcher resolve DNS uma vez, valida todos os IPs retornados e conecta diretamente ao IP público validado, mantendo SNI/validação TLS pelo hostname; redirects são desabilitados. Configure destinos públicos HTTPS. Integrações FHIR/HL7/WhatsApp exigem credenciais, endpoints e contratos do provedor antes de serem habilitadas.
 
 Após atualizar o código, aplique migrations: `docker compose --profile tools run --rm migrate`. Os módulos novos são protegidos por RLS e usam `hospital_id` como escopo canônico.
