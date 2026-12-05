@@ -60,6 +60,7 @@ def upgrade():
         sa.Column("created_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("hospital_id", "kind", "external_id", name="uq_workforce_record_external"),
+        sa.CheckConstraint("kind IN ('profissional', 'escala', 'meta', 'repasse', 'escala_publicada')", name="ck_workforce_record_kind"),
     )
     op.create_index("ix_workforce_records_hospital_id", "workforce_records", ["hospital_id"])
 
