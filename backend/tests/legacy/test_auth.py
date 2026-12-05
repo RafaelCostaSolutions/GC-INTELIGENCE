@@ -155,3 +155,13 @@ def test_jwt_scopes_hospital_on_patients():
     listed = client.get("/api/v1/patients", headers=headers)
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+
+
+
+def test_refresh_rejects_untrusted_browser_origin():
+    response = client.post(
+        "/api/v1/auth/refresh",
+        headers={"Origin": "https://attacker.example"},
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "FORBIDDEN"
