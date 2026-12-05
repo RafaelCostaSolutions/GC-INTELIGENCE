@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar } from "recharts";
 import { norm } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { LAB_INTEL_ITEMS, LAB_INTEL_VOLUME7 } from "./dados";
 import { type LabIntelItem } from "./tipos";
 import { labIntelScore } from "./utils";
@@ -16,8 +16,8 @@ export function PrevisoesIALaboratorioPanel({ prompt, onNotice, onOpenPatient }:
   const [showAll, setShowAll] = useState(false);
   useEffect(() => { setShowAll(false); }, [prompt]);
   const inputCls = "w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm outline-none";
-  useEffect(() => { let alive = true; (async () => { try { const d: any = await api("records.list", { collection: "gottcured_lab_inteligencia_previsao" }); if (!alive || !d?.records?.length) return; const ig = new Set<string>(); const rs = new Set<string>(); const dn = new Set<string>(); for (const r of d.records || []) { const v = r.value || {}; if (!v.alertId) continue; if (v.status === "ignored") ig.add(v.alertId); if (v.status === "resolved") rs.add(v.alertId); if (v.status === "done") dn.add(v.alertId); } setIgnored(ig); setResolved(rs); setDone(dn); } catch { } })(); return () => { alive = false; }; }, []);
-  async function persistIntel(alertId: string, status: string) { try { await api("records.create", { collection: "gottcured_lab_inteligencia_previsao", value: { alertId, status, updatedAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-intel-${alertId}-${status}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }); } catch { } }
+  useEffect(() => { let alive = true; (async () => { try { const d: any = await demoOnly("records.list", { collection: "gottcured_lab_inteligencia_previsao" }); if (!alive || !d?.records?.length) return; const ig = new Set<string>(); const rs = new Set<string>(); const dn = new Set<string>(); for (const r of d.records || []) { const v = r.value || {}; if (!v.alertId) continue; if (v.status === "ignored") ig.add(v.alertId); if (v.status === "resolved") rs.add(v.alertId); if (v.status === "done") dn.add(v.alertId); } setIgnored(ig); setResolved(rs); setDone(dn); } catch { } })(); return () => { alive = false; }; }, []);
+  async function persistIntel(alertId: string, status: string) { try { await demoOnly("records.create", { collection: "gottcured_lab_inteligencia_previsao", value: { alertId, status, updatedAt: new Date().toISOString() }, idempotency_key: `gottcured-lab-intel-${alertId}-${status}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }); } catch { } }
   const modoIaIds = ["lab-int-volume", "lab-int-pico-1", "lab-int-ruptura", "lab-int-tat", "lab-int-falha", "lab-int-falta-1", "lab-int-pessoal-1", "lab-int-receita", "lab-int-atipico", "lab-int-qualidade", "lab-int-tendencia-1"];
   const modoIaItems = modoIaIds.map(id => LAB_INTEL_ITEMS.find(i => i.id === id)!).filter(Boolean);
   const active = modoIaItems.filter(i => !ignored.has(i.id) && !resolved.has(i.id));
