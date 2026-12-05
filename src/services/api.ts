@@ -1,7 +1,6 @@
 import type { Patient } from "../types/clinica";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "");
-const REFRESH_KEY = "gc.refresh_token";
 
 export type AuthUser = {
   id: number;
@@ -16,7 +15,6 @@ export type AuthSession = { accessToken: string; user: AuthUser };
 
 type TokenResponse = {
   access_token: string;
-  refresh_token: string;
   expires_in: number;
   user: AuthUser;
 };
@@ -31,22 +29,19 @@ export function setOnAuthExpired(callback: (() => void) | null) {
 
 function persistTokens(response: TokenResponse): AuthSession {
   accessToken = response.access_token;
-  // Refresh tokens are scoped to this browser tab and cleared on tab close.
-  // Access tokens remain in memory and are never written to web storage.
-  sessionStorage.setItem(REFRESH_KEY, response.refresh_token);
+  // Refresh tokens are held only by the server in an HttpOnly cookie.
   return { accessToken: response.access_token, user: response.user };
 }
 
 function clearTokens() {
   accessToken = null;
-  sessionStorage.removeItem(REFRESH_KEY);
 }
 
 async function rawRequest<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "include" });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const message = body?.message || `Falha na API (${response.status})`;
@@ -59,13 +54,8 @@ async function rawRequest<T>(path: string, init: RequestInit = {}, token?: strin
 }
 
 async function refreshSessionInternal(): Promise<boolean> {
-  const refreshToken = sessionStorage.getItem(REFRESH_KEY);
-  if (!refreshToken) return false;
   try {
-    const response = await rawRequest<TokenResponse>("/auth/refresh", {
-      method: "POST",
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
+    const response = await rawRequest<TokenResponse>("/auth/refresh", { method: "POST" });
     persistTokens(response);
     return true;
   } catch {
@@ -96,14 +86,8 @@ export async function login(email: string, password: string): Promise<AuthSessio
 }
 
 export async function logout(): Promise<void> {
-  const refreshToken = sessionStorage.getItem(REFRESH_KEY);
   try {
-    if (refreshToken) {
-      await rawRequest("/auth/logout", {
-        method: "POST",
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      }, accessToken);
-    }
+    await rawRequest("/auth/logout", { method: "POST" }, accessToken);
   } catch {
     // Local logout must complete even if the network is unavailable.
   } finally {
