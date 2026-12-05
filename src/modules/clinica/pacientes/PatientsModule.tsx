@@ -9,7 +9,7 @@ import { ProntuarioModule } from "./ProntuarioModule";
 import { COMPLEXITY_STYLE, EMPTY_FORM } from "./dados";
 import { findDuplicatePatient } from "./utils";
 
-export function PatientsModule({ patients, selectedId, onSelect, onAddPatient, onUpdatePatient, onNotice }: { patients: Patient[]; selectedId: string | null; onSelect: (id: string | null) => void; onAddPatient: (p: Patient) => Promise<void>; onUpdatePatient: (p: Patient) => Promise<void>; onNotice: (m: string) => void }) {
+export function PatientsModule({ patients, selectedId, onSelect, onAddPatient, onUpdatePatient, onNotice }: { patients: Patient[]; selectedId: string | null; onSelect: (id: string | null) => void; onAddPatient: (p: Patient) => Promise<Patient>; onUpdatePatient: (p: Patient) => Promise<void>; onNotice: (m: string) => void }) {
   const [search, setSearch] = useState("");
   const [complexity, setComplexity] = useState("Todas");
   const [profileFilter, setProfileFilter] = useState("Todos");
@@ -45,8 +45,14 @@ export function PatientsModule({ patients, selectedId, onSelect, onAddPatient, o
     if (dup && !allowDuplicate) { onNotice("Possível duplicidade: paciente já cadastrado. Abra o cadastro existente ou escolha continuar mesmo assim."); return; }
     setSavingPatient(true);
     const newPatient: Patient = { id: `p-${Date.now()}`, name: form.name.trim(), cpf: form.cpf.trim(), birth: form.birth, sex: form.sex, phone: form.phone.trim(), email: form.email.trim(), address: form.address.trim(), insurance: form.insurance, card: form.card.trim() || "—", guardianName: form.guardianName.trim(), guardianRelation: form.guardianRelation.trim(), guardianPhone: form.guardianPhone.trim(), notes: form.notes.trim(), profile: "Adulto", complexity: "Baixa", allergies: [], comorbidities: [], meds: [], history: [{ date: new Date().toLocaleDateString("pt-BR"), type: "Cadastro", professional: "Recepção — Clínica", result: "Cadastro criado", detail: "Paciente cadastrado na Clínica." }], documents: [], family: form.guardianName ? [{ name: form.guardianName, relation: form.guardianRelation || "Responsável legal", phone: form.guardianPhone, emergency: true }] : [], timeline: [{ date: new Date().toLocaleDateString("pt-BR"), type: "Cadastro", title: "Cadastro criado", detail: "Paciente cadastrado na Clínica." }] };
-    await onAddPatient(newPatient);
-    setSavingPatient(false); setForm(EMPTY_FORM); setShowForm(false); setAllowDuplicate(false); onSelect(newPatient.id); setDetailTab("Dados");
+    try {
+      const saved = await onAddPatient(newPatient);
+      setForm(EMPTY_FORM); setShowForm(false); setAllowDuplicate(false); onSelect(saved.id); setDetailTab("Dados");
+    } catch {
+      // The parent displays the server error; keep the form available for correction/retry.
+    } finally {
+      setSavingPatient(false);
+    }
   }
   async function addFamily() {
     if (!selected) return;
