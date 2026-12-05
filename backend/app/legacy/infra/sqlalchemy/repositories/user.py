@@ -52,6 +52,8 @@ class UserRepository:
                     RefreshToken.token_hash == hash_token(raw_token),
                     RefreshToken.revoked.is_(False),
                 )
+                .with_for_update()
+                .with_for_update()
                 .first()
             )
         if row is None:
@@ -97,6 +99,16 @@ class UserRepository:
             return None
         exp = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
         return row if exp >= datetime.now(timezone.utc) else None
+
+    def complete_password_reset(self, user: User, row: PasswordResetToken, new_password: str) -> None:
+        """Consume the reset token, change the password and revoke sessions atomically."""
+        user.password_hash = hash_password(new_password)
+        row.used = True
+        self.db.query(RefreshToken).filter(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked.is_(False),
+        ).update({"revoked": True}, synchronize_session=False)
+        self.db.commit()
 
     def mark_reset_used(self, row: PasswordResetToken) -> None:
         row.used = True
