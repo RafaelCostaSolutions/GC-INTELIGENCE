@@ -2,6 +2,10 @@
 
 API REST FastAPI em monólito modular. Python em `backend/`; frontend React/TypeScript em `/src`.
 
+## Documentação do projeto
+
+Consulte [docs/project-overview.md](docs/project-overview.md) para a visão consolidada do projeto, arquitetura, decisões técnicas, módulos implementados, estado das PRs, validação, limitações e próximos passos. Os documentos especializados estão listados ao final desse documento.
+
 ## Stack
 
 Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, Argon2id, Redis 7, boto3, Prometheus Client, pytest, Ruff e mypy.
