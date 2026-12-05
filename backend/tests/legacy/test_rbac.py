@@ -152,6 +152,13 @@ def test_gestor_can_manage_users_but_not_role_permissions():
     )
     assert promote_existing.status_code == 403
 
+    self_promote = client.patch(
+        f"/api/v1/admin/users/{gestor['user']['id']}",
+        headers=headers,
+        json={"role": "medico"},
+    )
+    assert self_promote.status_code == 409
+
     permissions = client.get("/api/v1/admin/permissions", headers=headers)
     assert permissions.status_code == 403
 
