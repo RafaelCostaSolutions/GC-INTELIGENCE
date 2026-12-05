@@ -76,8 +76,16 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    """Internal token bundle; refresh token is delivered only via HttpOnly cookie."""
     access_token: str
     refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserOut
+
+
+class AuthResponse(BaseModel):
+    access_token: str
     token_type: str = "bearer"
     expires_in: int
     user: UserOut

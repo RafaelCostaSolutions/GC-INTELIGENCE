@@ -35,11 +35,7 @@ class Settings(BaseSettings):
 
     metrics_enabled: bool = Field(default=False, validation_alias="METRICS_ENABLED")
     metrics_token: SecretStr | None = Field(default=None, validation_alias="METRICS_TOKEN")
-    cors_origins: list[str] = ["http://localhost:5173"]
-    whatsapp_access_token: SecretStr | None = Field(default=None, validation_alias="WHATSAPP_ACCESS_TOKEN")
-    whatsapp_phone_number_id: str | None = Field(default=None, validation_alias="WHATSAPP_PHONE_NUMBER_ID")
-    whatsapp_api_version: str = Field(default="v22.0", validation_alias="WHATSAPP_API_VERSION")
-    frontend_base_url: str = Field(default="http://localhost:5173", validation_alias="FRONTEND_BASE_URL")
+    cors_origins: list[str] = Field(default=["http://localhost:5173"], validation_alias="CORS_ORIGINS")
 
     @field_validator("secret_key")
     @classmethod

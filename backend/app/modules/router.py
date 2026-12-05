@@ -5,12 +5,12 @@ import csv
 import hashlib
 import io
 import secrets
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.orm import Session
 
@@ -20,9 +20,10 @@ from app.legacy.auth.rbac import Permission, require_permission, require_roles, 
 from app.legacy.auth.security import hash_password
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.models.models import User
+from app.legacy.infra.sqlalchemy.repositories.user import UserRepository
 from app.legacy.schema.schemas import UserOut
 from app.modules.audit import record_audit
-from app.modules.delivery import encrypt_webhook_secret, dispatch_event
+from app.modules.delivery import encrypt_webhook_secret
 from app.modules.models import (
     AuditEvent, FinanceTransaction, IntegrationEvent, ReportJob,
     RolePermissionGrant, WebhookEndpoint,
@@ -78,7 +79,7 @@ class ReportRequest(BaseModel):
 
 
 class IntegrationEventRequest(BaseModel):
-    event_type: str = Field(min_length=2, max_length=120)
+    event_type: str = Field(min_length=2, max_length=120, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$")
     payload: dict
 
 
@@ -86,6 +87,21 @@ class WebhookCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     url: HttpUrl
     events: list[str] = Field(min_length=1, max_length=30)
+
+
+def _month_bounds(today: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(today.replace(day=1), time.min, tzinfo=UTC)
+    if today.month == 12:
+        next_month = date(today.year + 1, 1, 1)
+    else:
+        next_month = date(today.year, today.month + 1, 1)
+    return start, datetime.combine(next_month, time.min, tzinfo=UTC)
+
+
+def _paid_totals(rows: list[FinanceTransaction]) -> tuple[Decimal, Decimal]:
+    income = sum((cast(Decimal, row.amount) for row in rows if cast(str, row.kind) == "income"), Decimal("0"))
+    expense = sum((cast(Decimal, row.amount) for row in rows if cast(str, row.kind) == "expense"), Decimal("0"))
+    return income, expense
 
 
 @router.get("/finance/transactions")
@@ -133,13 +149,19 @@ def update_finance(
     row = db.query(FinanceTransaction).filter_by(id=transaction_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Lançamento financeiro")
-    before = {"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status}
+    before = {"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status, "paid_at": row.paid_at.isoformat() if row.paid_at else None, "reference": row.reference}
     changes = body.model_dump(exclude_unset=True)
+    previous_status = row.status
     for key, value in changes.items():
-        setattr(row, key, value)
-    if row.status == "paid" and row.paid_at is None:
-        row.paid_at = datetime.now(UTC)
-    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={k: str(getattr(row, k)) for k in changes}, request=request)
+        if value is not None or key in {"reference", "notes"}:
+            setattr(row, key, value)
+    if row.status == "paid":
+        if previous_status != "paid" or row.paid_at is None:
+            row.paid_at = datetime.now(UTC)
+    else:
+        # A payment timestamp must not survive a transition out of the paid state.
+        row.paid_at = None
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="finance.transaction.updated", resource_type="finance_transaction", resource_id=row.id, before_data=before, after_data={"kind": row.kind, "description": row.description, "category": row.category, "amount": str(row.amount), "due_date": row.due_date.isoformat(), "status": row.status, "paid_at": row.paid_at.isoformat() if row.paid_at else None, "reference": row.reference}, request=request)
     db.commit()
     db.refresh(row)
     return row
@@ -151,27 +173,61 @@ def finance_summary(
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.FINANCE_READ.value)),
 ):
-    q = db.query(FinanceTransaction).filter(FinanceTransaction.hospital_id == tenant, FinanceTransaction.status == "paid")
+    if date_from and date_to and date_from > date_to:
+        raise ApiError(422, "VALIDATION_ERROR", "Período inválido")
+    query = db.query(FinanceTransaction).filter(
+        FinanceTransaction.hospital_id == tenant,
+        FinanceTransaction.status == "paid",
+        FinanceTransaction.paid_at.is_not(None),
+    )
     if date_from:
-        q = q.filter(FinanceTransaction.due_date >= date_from)
+        query = query.filter(FinanceTransaction.paid_at >= datetime.combine(date_from, time.min, tzinfo=UTC))
     if date_to:
-        q = q.filter(FinanceTransaction.due_date <= date_to)
-    rows = q.all()
-    income = sum((r.amount for r in rows if r.kind == "income"), Decimal("0"))
-    expense = sum((r.amount for r in rows if r.kind == "expense"), Decimal("0"))
-    return {"hospital_id": tenant, "revenue": income, "expenses": expense, "balance": income-expense, "currency": "BRL", "receita_mes": income, "despesa_mes": expense, "margem": income-expense}
+        query = query.filter(FinanceTransaction.paid_at < datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=UTC))
+    period_rows = query.all()
+    revenue, expenses = _paid_totals(period_rows)
+
+    month_start, next_month = _month_bounds(datetime.now(UTC).date())
+    month_rows = db.query(FinanceTransaction).filter(
+        FinanceTransaction.hospital_id == tenant,
+        FinanceTransaction.status == "paid",
+        FinanceTransaction.paid_at >= month_start,
+        FinanceTransaction.paid_at < next_month,
+    ).all()
+    month_revenue, month_expenses = _paid_totals(month_rows)
+    return {
+        "hospital_id": tenant,
+        "period": {"date_from": date_from.isoformat() if date_from else None, "date_to": date_to.isoformat() if date_to else None},
+        "revenue": revenue,
+        "expenses": expenses,
+        "balance": revenue - expenses,
+        "currency": "BRL",
+        "monthly": {
+            "year": month_start.year,
+            "month": month_start.month,
+            "revenue": month_revenue,
+            "expenses": month_expenses,
+            "balance": month_revenue - month_expenses,
+        },
+        "receita_mes": month_revenue,
+        "despesa_mes": month_expenses,
+        "margem": month_revenue - month_expenses,
+    }
 
 
 @router.get("/admin/users")
-def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     return [UserOut.model_validate(row) for row in db.query(User).filter_by(hospital_id=tenant).order_by(User.id).all()]
 
+
 @router.post("/admin/users", status_code=201)
-def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     if not is_valid_role(body.role):
         raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    if body.role == Role.ADMIN.value and user.role != Role.ADMIN.value:
+        raise ApiError(403, "FORBIDDEN", "Somente administradores podem atribuir o perfil admin")
     email = body.email.strip().lower()
-    if db.query(User).filter_by(email=email).first():
+    if UserRepository(db).get_by_email(email) is not None:
         raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
     row = User(hospital_id=tenant, name=body.name.strip(), email=email, password_hash=hash_password(body.password), role=body.role, active=True)
     db.add(row)
@@ -181,16 +237,21 @@ def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(c
     db.refresh(row)
     return UserOut.model_validate(row)
 
+
 @router.patch("/admin/users/{user_id}")
-def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
+def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     row = db.query(User).filter_by(id=user_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Usuário")
     if row.id == user.id and body.active is False:
         raise ApiError(409, "CONFLICT", "Não é permitido desativar a própria conta")
     changes = body.model_dump(exclude_unset=True)
+    if row.id == user.id and changes.get("role") not in (None, row.role):
+        raise ApiError(409, "CONFLICT", "Não é permitido alterar o próprio perfil")
     if "role" in changes and changes["role"] is not None and not is_valid_role(changes["role"]):
         raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    if user.role != Role.ADMIN.value and (row.role == Role.ADMIN.value or changes.get("role") == Role.ADMIN.value):
+        raise ApiError(403, "FORBIDDEN", "Somente administradores podem gerenciar contas com perfil admin")
     before = {"role": row.role, "active": row.active}
     for key, value in changes.items():
         if value is not None:
@@ -198,7 +259,8 @@ def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: i
     record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="user.updated", resource_type="user", resource_id=row.id, before_data=before, after_data={"role": row.role, "active": row.active}, request=request)
     db.commit()
     db.refresh(row)
-    return row
+    return UserOut.model_validate(row)
+
 
 @router.get("/admin/permissions")
 def list_permissions(
@@ -248,7 +310,7 @@ def list_audit(
 
 
 @router.get("/reports/{job_id}/download")
-def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value))):
+def download_report(job_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.REPORTS_READ.value))):
     from fastapi.responses import Response
     job = db.query(ReportJob).filter_by(id=job_id, hospital_id=tenant).first()
     if job is None:
@@ -318,8 +380,14 @@ def download_report(job_id: int, tenant: int = Depends(current_hospital), db: Se
         extension = "csv"
     job.status = "completed"
     job.completed_at = datetime.now(UTC)
+    record_audit(
+        db, hospital_id=tenant, actor_user_id=user.id, action="report.downloaded",
+        resource_type="report_job", resource_id=job.id,
+        after_data={"report_type": job.report_type, "format": job.format}, request=request,
+    )
     db.commit()
     return Response(content=data, media_type=media_type, headers={"Content-Disposition": "attachment; filename=gc-report-" + str(job.id) + "." + extension})
+
 
 @router.post("/reports", status_code=202)
 def request_report(
@@ -356,7 +424,7 @@ def get_report(
 @router.post("/integrations/webhooks", status_code=201)
 def create_webhook(
     body: WebhookCreate, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value)),
+    db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
 ):
     parsed = urlparse(str(body.url))
     if parsed.scheme != "https" or not parsed.hostname:
@@ -373,34 +441,44 @@ def create_webhook(
 
 @router.post("/integrations/events", status_code=202)
 def enqueue_integration_event(
-    body: IntegrationEventRequest, request: Request, background_tasks: BackgroundTasks,
+    body: IntegrationEventRequest, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
 ):
     import json
-    event_type = body.event_type
-    payload = body.payload
-    if len(payload) > 100 or len(json.dumps(payload, ensure_ascii=False)) > 65536:
+    if len(body.payload) > 100 or len(json.dumps(body.payload, ensure_ascii=False)) > 65536:
         raise ApiError(422, "VALIDATION_ERROR", "Payload excede o limite de 64 KB")
-    row = IntegrationEvent(hospital_id=tenant, event_type=event_type, payload=payload)
+    row = IntegrationEvent(hospital_id=tenant, event_type=body.event_type, payload=body.payload)
     db.add(row)
     db.flush()
-    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.event.queued", resource_type="integration_event", resource_id=row.id, after_data={"event_type": event_type}, request=request)
+    record_audit(db, hospital_id=tenant, actor_user_id=user.id, action="integration.event.queued", resource_type="integration_event", resource_id=row.id, after_data={"event_type": body.event_type}, request=request)
     db.commit()
     db.refresh(row)
-    background_tasks.add_task(dispatch_event, row.id, tenant)
-    return {"id": row.id, "status": row.status}
+    return {"id": row.id, "status": row.status, "delivery": "queued_for_persistent_worker"}
+
 
 @router.post("/integrations/events/{event_id}/retry", status_code=202)
-def retry_integration_event(event_id: int, background_tasks: BackgroundTasks, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_roles(Role.ADMIN.value))):
-    row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).first()
+def retry_integration_event(
+    event_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
+    user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
+):
+    row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).with_for_update().first()
     if row is None:
         raise not_found("Evento de integração")
     if row.status == "delivered":
         raise ApiError(409, "CONFLICT", "Evento já foi entregue")
+    if row.status == "processing":
+        raise ApiError(409, "CONFLICT", "Evento está em processamento; tente novamente após a conclusão")
+    previous = {"status": row.status, "attempts": row.attempts}
     row.status = "queued"
+    row.attempts = 0
     row.last_error_code = None
     row.next_attempt_at = None
+    record_audit(
+        db, hospital_id=tenant, actor_user_id=user.id,
+        action="integration.event.retried", resource_type="integration_event",
+        resource_id=row.id, before_data=previous,
+        after_data={"status": "queued", "attempts": 0}, request=request,
+    )
     db.commit()
-    background_tasks.add_task(dispatch_event, row.id, tenant)
     return {"id": row.id, "status": row.status}

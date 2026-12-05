@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -8,7 +8,7 @@ from app.legacy.auth.deps import current_hospital, get_current_user
 from app.legacy.auth.rbac import Permission, require_permission
 from app.legacy.errors import ApiError, not_found
 from app.legacy.infra.sqlalchemy.config.database import get_db
-from app.legacy.infra.sqlalchemy.models.models import Patient as PatientModel, User
+from app.legacy.infra.sqlalchemy.models.models import User
 from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.laudo import LaudoFileRepository
 from app.legacy.infra.sqlalchemy.repositories.patient import PatientRepository
@@ -25,25 +25,64 @@ from app.legacy.schema.schemas import (
     LoginRequest,
     Patient,
     Professional,
-    RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
-    TokenResponse,
+    AuthResponse,
     UserOut,
 )
 from app.legacy.services import storage
 
 router = APIRouter()
 
+REFRESH_COOKIE_NAME = "gc_refresh_token"
+
+def _refresh_cookie_path() -> str:
+    from app.core.config import settings as app_settings
+    return app_settings.api_v1_prefix.rstrip("/") + "/auth"
+
+
+
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    from app.core.config import settings as app_settings
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        secure=app_settings.environment in {"staging", "production"},
+        samesite="lax",
+        path=_refresh_cookie_path(),
+        max_age=app_settings.refresh_token_expire_days * 24 * 60 * 60,
+    )
+
+
+def _validate_auth_origin(request: Request) -> None:
+    from app.core.config import settings as app_settings
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") not in {item.rstrip("/") for item in app_settings.cors_origins}:
+        raise ApiError(403, "FORBIDDEN", "Origem não autorizada para operação de sessão")
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    from app.core.config import settings as app_settings
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=_refresh_cookie_path(),
+        httponly=True,
+        secure=app_settings.environment in {"staging", "production"},
+        samesite="lax",
+    )
+
+
+
 
 # ---------- AUTH (GC-3) ----------
 
-@router.post("/auth/register", status_code=201, response_model=TokenResponse)
-def register(body: RegisterRequest, db: Session = Depends(get_db)):
+@router.post("/auth/register", status_code=201, response_model=AuthResponse)
+def register(body: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     from app.core.config import settings as app_settings
     if app_settings.environment == "production" or not app_settings.auth_allow_public_registration:
         raise ApiError(403, "FORBIDDEN", "Cadastro público desabilitado")
-    return auth_service.register_user(
+    tokens = auth_service.register_user(
         db,
         hospital_id=body.hospital_id,
         name=body.name,
@@ -51,21 +90,41 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         password=body.password,
         role=body.role,
     )
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
-@router.post("/auth/login", response_model=TokenResponse)
-def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    return auth_service.login(db, body.email, body.password, request.client.host if request.client else None)
+@router.post("/auth/login", response_model=AuthResponse)
+def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    tokens = auth_service.login(db, body.email, body.password, request.client.host if request.client else None)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
-@router.post("/auth/refresh", response_model=TokenResponse)
-def refresh_token(body: RefreshRequest, db: Session = Depends(get_db)):
-    return auth_service.refresh(db, body.refresh_token)
+@router.post("/auth/refresh", response_model=AuthResponse)
+def refresh_token(
+    request: Request, response: Response,
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
+    _validate_auth_origin(request)
+    if not refresh_token:
+        raise ApiError(401, "UNAUTHORIZED", "Cookie de renovação ausente")
+    tokens = auth_service.refresh(db, refresh_token)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
 @router.post("/auth/logout")
-def logout(body: RefreshRequest, db: Session = Depends(get_db)):
-    auth_service.logout(db, body.refresh_token)
+def logout(
+    request: Request, response: Response,
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
+    _validate_auth_origin(request)
+    if refresh_token:
+        auth_service.logout(db, refresh_token)
+    _clear_refresh_cookie(response)
     return {"message": "Sessão encerrada"}
 
 
@@ -278,25 +337,11 @@ def list_hospitals(db: Session = Depends(get_db)):
 
 @router.get("/patients", response_model=List[Patient])
 def list_patients(
-    q: Optional[str] = Query(None, min_length=1, max_length=150),
-    cpf: Optional[str] = Query(None, min_length=1, max_length=20),
-    limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
     hospital_id: int = Depends(current_hospital),
     db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.PATIENTS_READ.value)),
 ):
-    query = db.query(PatientModel).filter(
-        PatientModel.hospital_id == hospital_id, PatientModel.active.is_(True)
-    )
-    if cpf:
-        digits = "".join(character for character in cpf if character.isdigit())
-        query = query.filter(PatientModel.cpf == digits)
-    elif q:
-        from sqlalchemy import or_
-        term = f"%{q.strip()}%"
-        query = query.filter(or_(PatientModel.name.ilike(term), PatientModel.cpf.ilike(term)))
-    return query.order_by(PatientModel.name).offset(offset).limit(limit).all()
+    return PatientRepository(db, hospital_id).list_all()
 
 
 @router.get("/patients/{id}", response_model=Patient)

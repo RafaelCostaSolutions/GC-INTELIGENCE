@@ -36,6 +36,7 @@ def upgrade():
         sa.CheckConstraint("status IN ('active', 'maintenance', 'inactive', 'disposed')", name="ck_equipment_status"),
         sa.CheckConstraint("criticality IN ('low', 'medium', 'high', 'critical')", name="ck_equipment_criticality"),
         sa.UniqueConstraint("hospital_id", "asset_tag", name="uq_equipment_tenant_asset_tag"),
+        sa.UniqueConstraint("hospital_id", "id", name="uq_equipment_tenant_id"),
     )
     op.create_index("ix_equipment_hospital_id", "equipment", ["hospital_id"])
     op.create_index("ix_equipment_tenant_status", "equipment", ["hospital_id", "status"])
@@ -43,7 +44,7 @@ def upgrade():
         "preventive_maintenance",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("hospital_id", sa.Integer(), sa.ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("equipment_id", sa.Integer(), sa.ForeignKey("equipment.id", ondelete="CASCADE"), nullable=False),
+        sa.Column("equipment_id", sa.Integer(), nullable=False),
         sa.Column("maintenance_type", sa.String(16), nullable=False, server_default="preventive"),
         sa.Column("title", sa.String(160), nullable=False),
         sa.Column("description", sa.Text()),
@@ -55,6 +56,12 @@ def upgrade():
         sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.ForeignKeyConstraint(
+            ["hospital_id", "equipment_id"],
+            ["equipment.hospital_id", "equipment.id"],
+            name="fk_maintenance_equipment_same_tenant",
+            ondelete="CASCADE",
+        ),
         sa.CheckConstraint("status IN ('scheduled', 'in_progress', 'completed', 'cancelled')", name="ck_maintenance_status"),
         sa.CheckConstraint("maintenance_type IN ('preventive', 'corrective')", name="ck_maintenance_type"),
     )

@@ -6,6 +6,7 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.db.tenant import set_tenant_context
 from app.legacy.auth.deps import get_current_user
 from app.legacy.errors import ApiError
 from app.legacy.infra.sqlalchemy.models.models import User
@@ -95,6 +96,7 @@ def require_permission(*needed: str) -> Callable:
         user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> User:
+        set_tenant_context(db, user.hospital_id)
         allowed = effective_permissions(user, db)
         missing = [permission for permission in needed if permission not in allowed]
         if missing:
