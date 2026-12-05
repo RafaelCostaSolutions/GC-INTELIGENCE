@@ -6,7 +6,7 @@ import { ChartCard } from "../../../components/ChartCard";
 import { Kpi } from "../../../components/Kpi";
 import { fmtDate } from "../../../data/clinica";
 import { money, tipStyle } from "../../../data/comum";
-import { api } from "../../../services/api";
+import { demoOnly } from "../../../services/demoOnly";
 import { FIN_CUSTO_DETALHE, FIN_EQUIP_PARADO, FIN_FATURAMENTO, FIN_INVESTIMENTOS, FIN_ORCAMENTO, FIN_PAGADOR, FIN_PERDIDAS, FIN_PREVISTO_REALIZADO, FIN_RECEITA_ESPECIALIDADE, FIN_RECEITA_PROCEDIMENTO, FIN_RECEITA_PROFISSIONAL, SEED_CONTAS, SEED_GLOSAS, SEED_PACOTES } from "./dados";
 import { type ContaItem, type GlosaItem, type PacoteItem } from "./tipos";
 
@@ -21,7 +21,7 @@ export function FinancasClinicaModule({ onNotice }: { onNotice: (m: string) => v
   const [savingId, setSavingId] = useState<string | null>(null);
   const tabs = ["Receita", "Custo e Margem", "Convênios e Glosas", "Pacotes e Receber", "Prevista e Perdida", "Orçamento e Patrimônio", "ROI e Equip. parado"];
   useEffect(() => { let alive = true; (async () => { try {
-    const [g, p, c] = await Promise.all([api("records.list", { collection: "gottcured_financas_glosas" }), api("records.list", { collection: "gottcured_financas_pacotes" }), api("records.list", { collection: "gottcured_financas_cobrancas" })]);
+    const [g, p, c] = await Promise.all([demoOnly("records.list", { collection: "gottcured_financas_glosas" }), demoOnly("records.list", { collection: "gottcured_financas_pacotes" }), demoOnly("records.list", { collection: "gottcured_financas_cobrancas" })]);
     if (!alive) return;
     const ids: Record<string, string> = {};
     for (const r of (g as any)?.records || []) { const v = r.value || {}; if (v.glosaId && v.status) { setGlosas(prev => prev.map(x => x.id === v.glosaId ? { ...x, status: v.status } : x)); ids[`glosa-${v.glosaId}`] = r.id; } }
@@ -31,8 +31,8 @@ export function FinancasClinicaModule({ onNotice }: { onNotice: (m: string) => v
   } catch { /* mantém os valores iniciais se a API não estiver disponível */ } })(); return () => { alive = false; }; }, []);
   async function persistItem(collection: string, key: string, value: Record<string, unknown>) {
     const existing = recordIds[key];
-    if (existing) { await api("records.replace", { collection, id: existing, value }); return existing; }
-    const created: any = await api("records.create", { collection, value, idempotency_key: `gottcured-financas-${key}` });
+    if (existing) { await demoOnly("records.replace", { collection, id: existing, value }); return existing; }
+    const created: any = await demoOnly("records.create", { collection, value, idempotency_key: `gottcured-financas-${key}` });
     if (created?.id) setRecordIds(prev => ({ ...prev, [key]: created.id }));
     return created?.id;
   }
@@ -57,7 +57,7 @@ export function FinancasClinicaModule({ onNotice }: { onNotice: (m: string) => v
   }
   async function cobrar(conta: ContaItem) {
     setSavingId(conta.id);
-    try { const agora = new Date().toLocaleString("pt-BR"); await api("records.create", { collection: "gottcured_financas_cobrancas", value: { contaId: conta.id, cobradoEm: agora, canal: "WhatsApp" }, idempotency_key: `gottcured-financas-cobranca-${conta.id}-${Date.now()}` }); setCobradas(prev => ({ ...prev, [conta.id]: agora })); onNotice(`Cobrança simulada por WhatsApp para ${conta.paciente} — ${money(conta.valor)}, vencimento ${fmtDate(conta.vencimento)}. Nenhuma mensagem foi enviada para fora do app.`); }
+    try { const agora = new Date().toLocaleString("pt-BR"); await demoOnly("records.create", { collection: "gottcured_financas_cobrancas", value: { contaId: conta.id, cobradoEm: agora, canal: "WhatsApp" }, idempotency_key: `gottcured-financas-cobranca-${conta.id}-${Date.now()}` }); setCobradas(prev => ({ ...prev, [conta.id]: agora })); onNotice(`Cobrança simulada por WhatsApp para ${conta.paciente} — ${money(conta.valor)}, vencimento ${fmtDate(conta.vencimento)}. Nenhuma mensagem foi enviada para fora do app.`); }
     catch { onNotice("Não foi possível registrar a cobrança. Tente novamente."); }
     setSavingId(null);
   }
