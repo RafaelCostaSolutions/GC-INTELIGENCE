@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function signIn(page: Page) {
+  await page.route("**/api/v1/auth/refresh", route => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ code: "UNAUTHORIZED", message: "Refresh token ausente" }) }));
   await page.route("**/api/v1/auth/login", route => route.fulfill({
     status: 200,
     contentType: "application/json",
+    headers: { "Set-Cookie": "gc_refresh_token=e2e-refresh-token; HttpOnly; Path=/api/v1/auth; SameSite=Lax" },
     body: JSON.stringify({
       access_token: "e2e-access-token",
-      refresh_token: "e2e-refresh-token",
       token_type: "bearer",
       expires_in: 900,
       user: { id: 1, hospital_id: 1, name: "Gestor E2E", email: "gestor@example.test", role: "gestor", active: true },
@@ -43,7 +44,7 @@ test("clinic search opens the sector and patient registration", async ({ page })
   await expect(page.getByRole("heading", { name: "Clínica", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cadastro de Pacientes", exact: true }).first().click();
 
-  await expect(page.getByRole("heading", { name: "Cadastro de Pacientes", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cadastro de Pacientes", exact: true }).first()).toBeVisible();
 });
 
 test("laboratory search opens the sector and orders/exams", async ({ page }) => {
