@@ -101,6 +101,9 @@ def test_all_tenant_tables_have_forced_rls_and_expected_policies():
             policy_set = {(table, policy) for table, policy in policies}
             for table in TENANT_TABLES:
                 assert (table, "tenant_isolation") in policy_set
+            assert ("exam_orders", "exam_orders_insert_source") in policy_set
+            assert ("exam_orders", "exam_orders_update_source") in policy_set
+            assert ("exam_orders", "exam_orders_update_destination") in policy_set
             for table in ("users", "refresh_tokens", "password_reset_tokens"):
                 assert (table, "auth_lookup") in policy_set
     finally:

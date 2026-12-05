@@ -1,6 +1,11 @@
 """Clinical workflow API acceptance tests."""
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from app.core.config import settings
+from app.db.session import SessionLocal
 from app.main import app
+from app.modules.models import IntegrationEvent
 
 client = TestClient(app)
 
@@ -57,20 +62,34 @@ def test_specialty_association_and_appointment_conflict():
 
 
 def test_checkin_creates_encounter_and_notes_are_append_only():
-    tenant, headers = setup_tenant("Clinical Attendance")
-    patient = client.post("/api/v1/patients", headers=headers, json={"name": "Paciente"}).json()
-    professional = client.post("/api/v1/professionals", headers=headers, json={
-        "name": "Profissional", "kind": "medico",
+    tenant, manager = setup_tenant("Clinical Attendance")
+    doctor = register_doctor(tenant, "attendance.doctor@example.com")
+    doctor_id = client.get("/api/v1/auth/me", headers=doctor).json()["id"]
+    patient = client.post("/api/v1/patients", headers=manager, json={"name": "Paciente"}).json()
+    professional = client.post("/api/v1/professionals", headers=manager, json={
+        "user_id": doctor_id, "name": "Profissional", "kind": "medico",
     }).json()
-    appointment = client.post("/api/v1/appointments", headers=headers, json={
+    appointment = client.post("/api/v1/appointments", headers=manager, json={
         "patient_id": patient["id"], "professional_id": professional["id"],
         "scheduled_at": "2026-12-11T11:00:00",
     }).json()
     appointment_id = appointment["id"]
-    checked = client.post(f"/api/v1/appointments/{appointment_id}/check-in", headers=headers)
+    checked = client.post(f"/api/v1/appointments/{appointment_id}/check-in", headers=manager)
     assert checked.status_code == 200
-    # A manager cannot start the clinical encounter; only a prescriber/nurse can.
-    assert client.post(f"/api/v1/appointments/{appointment_id}/start", headers=headers).status_code == 403
+    started = client.post(f"/api/v1/appointments/{appointment_id}/start", headers=doctor)
+    assert started.status_code == 200, started.text
+    encounter_id = started.json()["encounter"]["id"]
+    note = client.post(f"/api/v1/encounters/{encounter_id}/notes", headers=doctor, json={
+        "note_type": "anamnesis", "content": "Relato clínico inicial",
+    })
+    assert note.status_code == 201, note.text
+    history = client.get(f"/api/v1/patients/{patient['id']}/clinical-history", headers=doctor)
+    assert history.status_code == 200
+    assert history.json()["encounters"][0]["notes"][0]["content"] == "Relato clínico inicial"
+    assert client.patch(
+        f"/api/v1/encounters/{encounter_id}/notes", headers=doctor,
+        json={"content": "alteração indevida"},
+    ).status_code == 405
 
 def test_prescription_alert_signing_and_immutability():
     tenant, manager = setup_tenant("Prescription Clinic")
@@ -122,13 +141,17 @@ def test_prescription_alert_signing_and_immutability():
     ).status_code == 403
 
 
-def register_doctor(tenant: int, email: str) -> dict:
+def register_user(tenant: int, email: str, role: str) -> dict:
     token = client.post("/api/v1/auth/register", json={
-        "hospital_id": tenant, "name": "Doctor", "email": email,
-        "password": "senha12345", "role": "medico",
+        "hospital_id": tenant, "name": "Test User", "email": email,
+        "password": "senha12345", "role": role,
     })
     assert token.status_code == 201, token.text
     return {"Authorization": f"Bearer {token.json()['access_token']}"}
+
+
+def register_doctor(tenant: int, email: str) -> dict:
+    return register_user(tenant, email, "medico")
 
 
 def test_lab_referral_is_visible_to_destination_tenant():
@@ -148,7 +171,83 @@ def test_lab_referral_is_visible_to_destination_tenant():
     received = client.get("/api/v1/exam-orders", headers=lab_user).json()["items"]
     referral = next(item for item in received if item["id"] == order.json()["id"])
     assert referral["patient_context"]["name"] == "Patient Referral"
+    assert "clinical_justification" not in referral
+    skipped = client.patch(
+        f"/api/v1/exam-orders/{order.json()['id']}/status?status=completed", headers=lab_user
+    )
+    assert skipped.status_code == 409
     accepted = client.patch(
         f"/api/v1/exam-orders/{order.json()['id']}/status?status=accepted", headers=lab_user
     )
     assert accepted.status_code == 200, accepted.text
+    collected = client.patch(
+        f"/api/v1/exam-orders/{order.json()['id']}/status?status=collected", headers=lab_user
+    )
+    assert collected.status_code == 200, collected.text
+    completed = client.patch(
+        f"/api/v1/exam-orders/{order.json()['id']}/status?status=completed", headers=lab_user
+    )
+    assert completed.status_code == 200, completed.text
+
+
+
+def test_admin_cannot_create_or_sign_prescription():
+    tenant, manager = setup_tenant("No Admin Prescribing")
+    admin = register_user(tenant, "clinical.admin@example.com", "admin")
+    admin_id = client.get("/api/v1/auth/me", headers=admin).json()["id"]
+    patient = client.post("/api/v1/patients", headers=manager, json={"name": "Patient"}).json()
+    professional = client.post("/api/v1/professionals", headers=manager, json={
+        "user_id": admin_id, "name": "Admin as clinician", "kind": "medico",
+    }).json()
+    response = client.post("/api/v1/prescriptions", headers=admin, json={
+        "patient_id": patient["id"], "professional_id": professional["id"],
+        "items": [{"medication": "Medication", "dosage": "1", "route": "oral", "frequency": "daily"}],
+    })
+    assert response.status_code == 403
+
+
+def test_allergy_records_are_not_visible_to_manager():
+    tenant, manager = setup_tenant("Restricted Allergy Access")
+    doctor = register_doctor(tenant, "allergy.doctor@example.com")
+    patient = client.post("/api/v1/patients", headers=manager, json={"name": "Patient Allergy"}).json()
+    created = client.post(f"/api/v1/patients/{patient['id']}/allergies", headers=doctor, json={
+        "substance": "substance-y", "severity": "moderate",
+    })
+    assert created.status_code == 201, created.text
+    assert client.get(f"/api/v1/patients/{patient['id']}/allergies", headers=manager).status_code == 403
+    assert client.get(f"/api/v1/patients/{patient['id']}/allergies", headers=doctor).status_code == 200
+
+
+def test_whatsapp_notification_is_enqueued_durably_without_phone_in_event(monkeypatch):
+    tenant, manager = setup_tenant("Durable WhatsApp")
+    doctor = register_doctor(tenant, "whatsapp.doctor@example.com")
+    doctor_id = client.get("/api/v1/auth/me", headers=doctor).json()["id"]
+    patient = client.post("/api/v1/patients", headers=manager, json={
+        "name": "Patient WhatsApp", "phone": "+5511999999999",
+    }).json()
+    professional = client.post("/api/v1/professionals", headers=manager, json={
+        "user_id": doctor_id, "name": "Prescriber", "kind": "medico",
+    }).json()
+    prescription = client.post("/api/v1/prescriptions", headers=doctor, json={
+        "patient_id": patient["id"], "professional_id": professional["id"],
+        "items": [{"medication": "Medication", "dosage": "1", "route": "oral", "frequency": "daily"}],
+    })
+    assert prescription.status_code == 201, prescription.text
+    prescription_id = prescription.json()["prescription"]["id"]
+    signed = client.post(f"/api/v1/prescriptions/{prescription_id}/sign", headers=doctor)
+    assert signed.status_code == 200, signed.text
+    consent = client.put(
+        f"/api/v1/patients/{patient['id']}/communication-consent/whatsapp",
+        headers=manager, json={"granted": True},
+    )
+    assert consent.status_code == 200, consent.text
+    monkeypatch.setattr(settings, "whatsapp_access_token", SecretStr("test-token"))
+    monkeypatch.setattr(settings, "whatsapp_phone_number_id", "123456789")
+    queued = client.post(f"/api/v1/prescriptions/{prescription_id}/send-whatsapp", headers=doctor)
+    assert queued.status_code == 202, queued.text
+    with SessionLocal() as db:
+        event = db.query(IntegrationEvent).filter_by(
+            hospital_id=tenant, event_type="clinical.whatsapp.notification"
+        ).order_by(IntegrationEvent.id.desc()).first()
+        assert event is not None
+        assert set(event.payload) == {"delivery_id"}

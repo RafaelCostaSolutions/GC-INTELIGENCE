@@ -272,6 +272,29 @@ def upgrade():
                     USING (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)
                     WITH CHECK (hospital_id = NULLIF(current_setting('app.current_hospital_id', true), '')::integer)"""))
         op.execute(sa.text(
+            "CREATE FUNCTION gc_prevent_clinical_note_mutation() RETURNS trigger "
+            "LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''clinical_note_append_only''; END;'"
+        ))
+        op.execute(sa.text(
+            "CREATE TRIGGER trg_clinical_note_append_only "
+            "BEFORE UPDATE OR DELETE ON clinical_notes "
+            "FOR EACH ROW EXECUTE FUNCTION gc_prevent_clinical_note_mutation()"
+        ))
+        op.execute(sa.text(
+            "CREATE FUNCTION gc_restrict_destination_exam_order_update() RETURNS trigger "
+            "LANGUAGE plpgsql AS 'DECLARE tenant_id integer; BEGIN "
+            "tenant_id := NULLIF(current_setting(''app.current_hospital_id'', true), '''')::integer; "
+            "IF OLD.hospital_id <> tenant_id AND OLD.destination_hospital_id = tenant_id "
+            "AND (to_jsonb(NEW) - ''status'') IS DISTINCT FROM (to_jsonb(OLD) - ''status'') "
+            "THEN RAISE EXCEPTION ''destination_may_only_update_exam_order_status''; END IF; "
+            "RETURN NEW; END;'"
+        ))
+        op.execute(sa.text(
+            "CREATE TRIGGER trg_restrict_destination_exam_order_update "
+            "BEFORE UPDATE ON exam_orders FOR EACH ROW "
+            "EXECUTE FUNCTION gc_restrict_destination_exam_order_update()"
+        ))
+        op.execute(sa.text(
             "CREATE FUNCTION gc_prevent_signed_prescription_mutation() RETURNS trigger "
             "LANGUAGE plpgsql AS 'BEGIN "
             "IF OLD.status = ''signed'' THEN RAISE EXCEPTION ''signed_prescription_immutable''; END IF; "
@@ -294,6 +317,10 @@ def downgrade():
         "professional_specialties", "specialties",
     )
     if op.get_bind().dialect.name == "postgresql":
+        op.execute(sa.text("DROP TRIGGER IF EXISTS trg_restrict_destination_exam_order_update ON exam_orders"))
+        op.execute(sa.text("DROP FUNCTION IF EXISTS gc_restrict_destination_exam_order_update()"))
+        op.execute(sa.text("DROP TRIGGER IF EXISTS trg_clinical_note_append_only ON clinical_notes"))
+        op.execute(sa.text("DROP FUNCTION IF EXISTS gc_prevent_clinical_note_mutation()"))
         op.execute(sa.text("DROP TRIGGER IF EXISTS trg_signed_prescription_immutable ON prescriptions"))
         op.execute(sa.text("DROP FUNCTION IF EXISTS gc_prevent_signed_prescription_mutation()"))
         for table in tenant_tables:

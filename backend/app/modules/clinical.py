@@ -12,8 +12,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -31,6 +30,7 @@ from app.modules.clinical_models import (
     Prescription, PrescriptionDelivery, PrescriptionTemplate,
     ProfessionalLink, ProfessionalSpecialty, Room, Specialty,
 )
+from app.modules.models import IntegrationEvent
 from app.modules.operations_models import Equipment
 
 router = APIRouter()
@@ -39,6 +39,9 @@ CLINICAL_ROLES = (
     Role.ENFERMEIRO.value, Role.RECEPCIONISTA.value, Role.TECNICO_LAB.value,
 )
 PRESCRIBER_ROLES = (Role.ADMIN.value, Role.MEDICO.value)
+MEDICAL_PRESCRIBER_ROLES = (Role.MEDICO.value,)
+CLINICAL_RECORD_ROLES = (Role.MEDICO.value, Role.ENFERMEIRO.value)
+LAB_ORDER_ROLES = (Role.MEDICO.value, Role.ENFERMEIRO.value, Role.TECNICO_LAB.value)
 
 
 def _patient(db: Session, tenant: int, patient_id: int) -> Patient:
@@ -53,6 +56,11 @@ def _professional(db: Session, tenant: int, professional_id: int) -> Professiona
     if row is None:
         raise not_found("Profissional")
     return row
+
+
+def _lock_appointment_schedule(db: Session, tenant: int) -> None:
+    """Serialize appointment writes per institution on PostgreSQL."""
+    db.query(Hospital).filter_by(id=tenant).with_for_update().first()
 
 
 def _appointment_conflict(
@@ -435,6 +443,7 @@ def create_appointment(
     body: AppointmentCreate, request: Request, tenant: int = Depends(current_hospital),
     db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
+    _lock_appointment_schedule(db, tenant)
     _patient(db, tenant, body.patient_id)
     _professional(db, tenant, body.professional_id)
     if body.room_id and db.query(Room).filter_by(id=body.room_id, hospital_id=tenant, active=True).first() is None:
@@ -461,6 +470,7 @@ def reschedule_appointment(
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_roles(*CLINICAL_ROLES)),
 ):
+    _lock_appointment_schedule(db, tenant)
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Consulta")
@@ -546,7 +556,7 @@ def appointment_checkin(
 @router.post("/appointments/{appointment_id}/start")
 def appointment_start(
     appointment_id: int, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
     if row is None:
@@ -569,7 +579,7 @@ def appointment_start(
 @router.post("/appointments/{appointment_id}/complete")
 def appointment_complete(
     appointment_id: int, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
 ):
     row = db.query(Appointment).filter_by(id=appointment_id, hospital_id=tenant).first()
     if row is None:
@@ -591,7 +601,7 @@ def appointment_complete(
 @router.post("/encounters", status_code=201)
 def create_encounter(
     body: EncounterCreate, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     _patient(db, tenant, body.patient_id)
     _professional(db, tenant, body.professional_id)
@@ -634,7 +644,7 @@ def clinical_history(
 def add_clinical_note(
     encounter_id: int, body: NoteCreate, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
+    user: User = Depends(require_roles(*CLINICAL_RECORD_ROLES)),
 ):
     encounter = db.query(Encounter).filter_by(id=encounter_id, hospital_id=tenant).first()
     if encounter is None:
@@ -655,7 +665,7 @@ def add_clinical_note(
 def add_patient_allergy(
     patient_id: int, body: AllergyCreate, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
+    user: User = Depends(require_roles(*CLINICAL_RECORD_ROLES)),
 ):
     _patient(db, tenant, patient_id)
     substance = body.substance.strip()
@@ -683,7 +693,7 @@ def add_patient_allergy(
 @router.get("/patients/{patient_id}/allergies")
 def list_patient_allergies(
     patient_id: int, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_RECORD_ROLES)),
 ):
     _patient(db, tenant, patient_id)
     return db.query(PatientAllergy).filter_by(hospital_id=tenant, patient_id=patient_id, active=True).all()
@@ -712,12 +722,12 @@ def create_interaction_rule(
 @router.post("/prescriptions", status_code=201)
 def create_prescription(
     body: PrescriptionCreate, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     _patient(db, tenant, body.patient_id)
     professional = _professional(db, tenant, body.professional_id)
-    if user.role != Role.ADMIN.value and professional.user_id != user.id:
-        raise ApiError(403, "FORBIDDEN", "O profissional autenticado não corresponde ao prescritor informado")
+    if professional.kind.casefold() != "medico" or professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "A prescrição exige vínculo com o profissional médico autenticado")
     if body.encounter_id and db.query(Encounter).filter_by(
         id=body.encounter_id, hospital_id=tenant, patient_id=body.patient_id, status="open"
     ).first() is None:
@@ -746,13 +756,16 @@ def create_prescription(
 def update_prescription(
     prescription_id: int, body: PrescriptionUpdate, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Prescrição")
     if row.status != "draft":
         raise ApiError(409, "PRESCRIPTION_LOCKED", "Prescrição assinada ou cancelada não pode ser editada")
+    professional = _professional(db, tenant, row.professional_id)
+    if professional.kind.casefold() != "medico" or professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "Somente o prescritor vinculado pode editar esta receita")
     changes = body.model_dump(exclude_unset=True)
     if "items" in changes:
         changes["items"] = [item.model_dump() if hasattr(item, "model_dump") else item for item in body.items or []]
@@ -770,7 +783,7 @@ def update_prescription(
 @router.get("/prescriptions/{prescription_id}")
 def get_prescription(
     prescription_id: int, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES, Role.ENFERMEIRO.value)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_RECORD_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
     if row is None:
@@ -783,7 +796,7 @@ def get_prescription(
 def acknowledge_medication_alert(
     prescription_id: int, alert_id: int, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     alert = db.query(MedicationSafetyAlert).filter_by(
         id=alert_id, prescription_id=prescription_id, hospital_id=tenant
@@ -800,7 +813,7 @@ def acknowledge_medication_alert(
 @router.post("/prescriptions/{prescription_id}/sign")
 def sign_prescription(
     prescription_id: int, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
     if row is None:
@@ -808,8 +821,8 @@ def sign_prescription(
     if row.status != "draft":
         raise ApiError(409, "PRESCRIPTION_LOCKED", "Somente prescrições em rascunho podem ser assinadas")
     professional = _professional(db, tenant, row.professional_id)
-    if user.role != Role.ADMIN.value and professional.user_id != user.id:
-        raise ApiError(403, "FORBIDDEN", "Somente o prescritor vinculado pode assinar esta receita")
+    if professional.kind.casefold() != "medico" or professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "Somente o profissional médico vinculado pode assinar esta receita")
     pending_critical = db.query(MedicationSafetyAlert).filter_by(
         hospital_id=tenant, prescription_id=row.id, severity="critical", acknowledged=False
     ).count()
@@ -838,7 +851,7 @@ def sign_prescription(
 @router.get("/prescriptions/{prescription_id}/verify")
 def verify_prescription_signature(
     prescription_id: int, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(
         id=prescription_id, hospital_id=tenant, status="signed"
@@ -863,7 +876,7 @@ def verify_prescription_signature(
 def cancel_prescription(
     prescription_id: int, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(id=prescription_id, hospital_id=tenant).first()
     if row is None:
@@ -880,7 +893,7 @@ def cancel_prescription(
 @router.post("/prescription-templates", status_code=201)
 def create_prescription_template(
     body: TemplateCreate, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = PrescriptionTemplate(
         hospital_id=tenant, owner_user_id=user.id, name=body.name,
@@ -898,7 +911,7 @@ def create_prescription_template(
 @router.get("/prescription-templates")
 def list_prescription_templates(
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     return db.query(PrescriptionTemplate).filter_by(
         hospital_id=tenant, owner_user_id=user.id
@@ -908,12 +921,12 @@ def list_prescription_templates(
 @router.post("/exam-orders", status_code=201)
 def create_exam_order(
     body: ExamOrderCreate, request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     _patient(db, tenant, body.patient_id)
     professional = _professional(db, tenant, body.requesting_professional_id)
-    if user.role != Role.ADMIN.value and professional.user_id != user.id:
-        raise ApiError(403, "FORBIDDEN", "O profissional autenticado não corresponde ao solicitante")
+    if professional.kind.casefold() != "medico" or professional.user_id != user.id:
+        raise ApiError(403, "FORBIDDEN", "A solicitação exige vínculo com o profissional médico autenticado")
     if body.destination_hospital_id:
         destination = db.query(Hospital).filter_by(id=body.destination_hospital_id).first()
         if destination is None or destination.institution_type not in ("diagnostic_lab", "hospital"):
@@ -943,33 +956,49 @@ def create_exam_order(
 def list_exam_orders(
     status: str | None = None, limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0), tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ORDER_ROLES)),
 ):
-    query = db.query(ExamOrder).filter(
-        or_(ExamOrder.hospital_id == tenant, ExamOrder.destination_hospital_id == tenant)
-    )
+    if user.role == Role.TECNICO_LAB.value:
+        query = db.query(ExamOrder).filter(ExamOrder.destination_hospital_id == tenant)
+    else:
+        query = db.query(ExamOrder).filter(ExamOrder.hospital_id == tenant)
     if status:
         query = query.filter(ExamOrder.status == status)
-    return {"items": query.order_by(ExamOrder.created_at.desc()).offset(offset).limit(limit).all(),
-            "limit": limit, "offset": offset}
+    rows = query.order_by(ExamOrder.created_at.desc()).offset(offset).limit(limit).all()
+    if user.role == Role.TECNICO_LAB.value:
+        items = [{
+            "id": row.id, "patient_context": row.patient_context,
+            "items": row.items, "priority": row.priority,
+            "status": row.status, "created_at": row.created_at,
+        } for row in rows]
+    else:
+        items = rows
+    return {"items": items, "limit": limit, "offset": offset}
 
 
 @router.patch("/exam-orders/{order_id}/status")
 def update_exam_order_status(
     order_id: int, status: Literal["accepted", "collected", "completed", "cancelled"],
     request: Request, tenant: int = Depends(current_hospital),
-    db: Session = Depends(get_db), user: User = Depends(require_roles(*CLINICAL_ROLES)),
+    db: Session = Depends(get_db), user: User = Depends(require_roles(*LAB_ORDER_ROLES)),
 ):
     row = db.query(ExamOrder).filter(
         ExamOrder.id == order_id,
         or_(ExamOrder.hospital_id == tenant, ExamOrder.destination_hospital_id == tenant),
-    ).first()
+    ).with_for_update().first()
     if row is None:
         raise not_found("Solicitação de exame")
-    if row.status in ("completed", "cancelled"):
-        raise ApiError(409, "INVALID_STATUS_TRANSITION", "Solicitação já encerrada")
-    if row.destination_hospital_id and tenant not in (row.hospital_id, row.destination_hospital_id):
-        raise ApiError(403, "FORBIDDEN", "Instituição não participa da solicitação")
+    if user.role == Role.TECNICO_LAB.value:
+        if row.destination_hospital_id != tenant:
+            raise ApiError(403, "FORBIDDEN", "Laboratório só pode atualizar solicitações destinadas à sua instituição")
+        allowed = {"requested": "accepted", "accepted": "collected", "collected": "completed"}
+        if allowed.get(str(row.status)) != status:
+            raise ApiError(409, "INVALID_STATUS_TRANSITION", "Transição laboratorial não permitida")
+    else:
+        if row.hospital_id != tenant:
+            raise ApiError(403, "FORBIDDEN", "Somente a instituição solicitante pode cancelar o pedido")
+        if status != "cancelled" or row.status not in ("requested", "accepted"):
+            raise ApiError(409, "INVALID_STATUS_TRANSITION", "A instituição solicitante só pode cancelar pedidos ainda não concluídos")
     row.status = status
     _audit(db, tenant, user, request, "exam_order.status_updated", "exam_order", row.id,
            {"status": status})
@@ -1008,56 +1037,10 @@ def _mask_phone(phone: str) -> str:
     return f"***{digits[-4:]}" if len(digits) >= 4 else "***"
 
 
-def _send_whatsapp(phone: str, text: str) -> tuple[str | None, str | None]:
-    if not settings.whatsapp_access_token or not settings.whatsapp_phone_number_id:
-        return None, "WHATSAPP_NOT_CONFIGURED"
-    digits = re.sub(r"\D", "", phone)
-    if len(digits) < 10 or len(digits) > 15:
-        return None, "INVALID_DESTINATION"
-    url = f"https://graph.facebook.com/{settings.whatsapp_api_version}/{settings.whatsapp_phone_number_id}/messages"
-    try:
-        response = httpx.post(
-            url,
-            headers={"Authorization": f"Bearer {settings.whatsapp_access_token.get_secret_value()}"},
-            json={"messaging_product": "whatsapp", "to": digits, "type": "text",
-                  "text": {"preview_url": False, "body": text}},
-            timeout=10.0,
-        )
-        response.raise_for_status()
-        data = response.json()
-        messages = data.get("messages") or []
-        return (messages[0].get("id") if messages else None), None
-    except Exception:
-        return None, "WHATSAPP_DELIVERY_FAILED"
-
-
-def _deliver_notification(
-    delivery_id: int, tenant: int, phone: str, message: str,
-) -> None:
-    # A short-lived independent session is used by the background worker.
-    from app.db.session import SessionLocal
-    from app.db.tenant import set_tenant_context
-    session = SessionLocal()
-    try:
-        set_tenant_context(session, tenant)
-        row = session.query(PrescriptionDelivery).filter_by(
-            id=delivery_id, hospital_id=tenant
-        ).first()
-        if row is None:
-            return
-        provider_id, error = _send_whatsapp(phone, message)
-        row.provider_message_id = provider_id
-        row.error_code = error
-        row.status = "sent" if error is None else "failed"
-        session.commit()
-    finally:
-        session.close()
-
-
 def _queue_whatsapp(
     db: Session, tenant: int, patient: Patient, user: User,
-    request: Request, background: BackgroundTasks,
-    prescription_id: int | None = None, exam_order_id: int | None = None,
+    request: Request, prescription_id: int | None = None,
+    exam_order_id: int | None = None,
 ) -> PrescriptionDelivery:
     consent = db.query(CommunicationConsent).filter_by(
         hospital_id=tenant, patient_id=patient.id, channel="whatsapp", granted=True
@@ -1076,8 +1059,10 @@ def _queue_whatsapp(
     )
     db.add(row)
     db.flush()
-    message = f"GC Intelligence: você possui uma {label} disponível. Acesse o portal seguro da instituição: {settings.frontend_base_url}"
-    background.add_task(_deliver_notification, row.id, tenant, patient.phone, message)
+    db.add(IntegrationEvent(
+        hospital_id=tenant, event_type="clinical.whatsapp.notification",
+        payload={"delivery_id": row.id},
+    ))
     _audit(db, tenant, user, request, "whatsapp.notification.queued", "prescription_delivery", row.id,
            {"document_type": label, "destination": row.destination_masked})
     return row
@@ -1085,17 +1070,20 @@ def _queue_whatsapp(
 
 @router.post("/prescriptions/{prescription_id}/send-whatsapp", status_code=202)
 def send_prescription_whatsapp(
-    prescription_id: int, background: BackgroundTasks, request: Request,
+    prescription_id: int, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = db.query(Prescription).filter_by(
         id=prescription_id, hospital_id=tenant, status="signed"
     ).first()
     if row is None:
         raise not_found("Prescrição assinada")
+    professional = _professional(db, tenant, row.professional_id)
+    if professional.user_id != user.id or professional.kind.casefold() != "medico":
+        raise ApiError(403, "FORBIDDEN", "Somente o prescritor vinculado pode notificar o paciente")
     patient = _patient(db, tenant, row.patient_id)
-    delivery = _queue_whatsapp(db, tenant, patient, user, request, background, prescription_id=row.id)
+    delivery = _queue_whatsapp(db, tenant, patient, user, request, prescription_id=row.id)
     db.commit()
     db.refresh(delivery)
     return delivery
@@ -1103,15 +1091,18 @@ def send_prescription_whatsapp(
 
 @router.post("/exam-orders/{order_id}/send-whatsapp", status_code=202)
 def send_exam_order_whatsapp(
-    order_id: int, background: BackgroundTasks, request: Request,
+    order_id: int, request: Request,
     tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*PRESCRIBER_ROLES)),
+    user: User = Depends(require_roles(*MEDICAL_PRESCRIBER_ROLES)),
 ):
     row = db.query(ExamOrder).filter_by(id=order_id, hospital_id=tenant).first()
     if row is None:
         raise not_found("Solicitação de exame")
+    professional = _professional(db, tenant, row.requesting_professional_id)
+    if professional.user_id != user.id or professional.kind.casefold() != "medico":
+        raise ApiError(403, "FORBIDDEN", "Somente o solicitante vinculado pode notificar o paciente")
     patient = _patient(db, tenant, row.patient_id)
-    delivery = _queue_whatsapp(db, tenant, patient, user, request, background, exam_order_id=row.id)
+    delivery = _queue_whatsapp(db, tenant, patient, user, request, exam_order_id=row.id)
     db.commit()
     db.refresh(delivery)
     return delivery
