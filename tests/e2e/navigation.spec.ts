@@ -1,13 +1,41 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("home renders and labels demonstration data", async ({ page }) => {
+async function signIn(page: Page) {
+  await page.route("**/api/v1/auth/login", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      access_token: "e2e-access-token",
+      refresh_token: "e2e-refresh-token",
+      token_type: "bearer",
+      expires_in: 900,
+      user: { id: 1, hospital_id: 1, name: "Gestor E2E", email: "gestor@example.test", role: "gestor", active: true },
+    }),
+  }));
+  await page.route("**/api/v1/me/preferences/profile", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ key: "profile", value: { historySaving: true } }),
+  }));
+  await page.route("**/api/v1/alerts/states", route => route.fulfill({
+    status: 200, contentType: "application/json", body: "[]",
+  }));
+  await page.route("**/api/v1/patients", route => route.fulfill({
+    status: 200, contentType: "application/json", body: "[]",
+  }));
+
   await page.goto("/");
+  await page.getByLabel("E-mail").fill("gestor@example.test");
+  await page.getByLabel("Senha").fill("senha-e2e");
+  await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByText("Dados fictícios para demonstração")).toBeVisible();
+}
+
+test("login and home render with demonstration data clearly labeled", async ({ page }) => {
+  await signIn(page);
   await expect(page.getByRole("textbox", { name: "Pesquise" })).toBeVisible();
 });
 
 test("clinic search opens the sector and patient registration", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   await page.getByRole("textbox", { name: "Pesquise" }).fill("clínica");
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.getByRole("button", { name: "Abrir Clínica →", exact: true }).click();
@@ -19,7 +47,7 @@ test("clinic search opens the sector and patient registration", async ({ page })
 });
 
 test("laboratory search opens the sector and orders/exams", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   await page.getByRole("textbox", { name: "Pesquise" }).fill("laboratório");
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   await page.getByRole("button", { name: "Abrir Laboratório →", exact: true }).click();
