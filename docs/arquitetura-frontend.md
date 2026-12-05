@@ -1,101 +1,80 @@
 # Arquitetura do frontend — GC Intelligence
 
-Documento baseado no código da branch `refactor/modularizacao` e no backend atualmente versionado em `main`. Para a organização das pastas, consulte [estrutura.md](estrutura.md); para a descrição dos módulos, [modulos.md](modulos.md).
+Documento baseado na branch `feature/frontend-backend-integration` e no backend versionado nesta mesma branch.
 
-## 1. Visão geral
+## 1. Aplicação
 
-O frontend é uma SPA React 18 + TypeScript + Vite. O ponto de entrada é `src/main.tsx`; `src/App.tsx` mantém a navegação, o estado transversal e a composição dos setores Clínica e Laboratório. Os módulos de cada setor estão separados em `src/modules/`, com componentes reutilizáveis em `src/components/`.
+SPA React 18 + TypeScript + Vite. O ponto de entrada é `src/main.tsx`; `src/App.tsx` compõe os setores Clínica e Laboratório. Os módulos permanecem organizados em `src/modules/`, com componentes compartilhados em `src/components/`.
 
-A navegação interna é controlada por estado, sem roteador de URL nesta versão. Os fluxos principais são:
-- Página inicial e busca.
-- Resultados e acesso aos setores.
-- Visão geral e abas da Clínica.
-- Visão geral e abas do Laboratório.
+## 2. Cliente HTTP
 
-## 2. Estado e dados exibidos
+O cliente único está em `src/services/api.ts`. O contrato legado `POST /actions` e as operações genéricas `records.list/create/replace` foram removidos do frontend.
 
-O frontend contém dados de demonstração e valores simulados para painéis, alertas, indicadores e sugestões. As constantes `SEED_*`, `PREDICTIVE_ALERTS`, `GLOBAL_AI` e equivalentes não representam dados obtidos de uma instituição real nem inferência de um modelo de IA em produção.
+- Base URL: `VITE_API_URL`; padrão `/api/v1`.
+- Desenvolvimento local: Vite encaminha `/api` para `VITE_API_PROXY`, com padrão `http://127.0.0.1:8000`.
+- Requisições JSON usam `Content-Type: application/json`.
+- Requisições autenticadas enviam `Authorization: Bearer <access_token>`.
+- Erros usam o contrato do backend `{ code, message }` e são propagados para a interface; não há fallback de persistência que simule sucesso.
 
-A interface sinaliza que os dados são fictícios para demonstração. Não utilizar esses valores para decisões assistenciais, faturamento ou gestão real.
+## 3. Autenticação e sessão
 
-## 3. Camada de serviço atual
+A tela `LoginScreen` autentica em `POST /auth/login`. A API emite access token JWT e refresh token opaco.
 
-O único ponto de acesso HTTP compartilhado é `src/services/api.ts`. Na revisão desta PR, o arquivo ainda envia:
+- Access token fica somente em memória.
+- Refresh token fica em `sessionStorage`, limitado à aba e removido no logout/expiração.
+- Ao recarregar a página, a aplicação tenta `POST /auth/refresh` e valida a sessão com `GET /auth/me`.
+- Em resposta 401, o cliente tenta uma única renovação compartilhada e repete a requisição original uma vez.
+- O logout chama `POST /auth/logout` e limpa os tokens locais.
+- O cadastro público é controlado pelo backend e deve permanecer desabilitado em produção; contas são provisionadas pelo processo administrativo.
 
-```http
-POST /actions
-Content-Type: application/json
+**Nota de segurança:** armazenar refresh token em `sessionStorage` reduz sua persistência em relação a `localStorage`, mas ainda o expõe a JavaScript executado na origem. Para produção, recomenda-se migrar o refresh token para cookie `HttpOnly; Secure; SameSite` e manter proteção CSRF adequada.
 
-{ "action": "records.list | records.create | records.replace", "args": { ... } }
-```
+## 4. Recursos integrados e contratos
 
-O frontend usa esse contrato para coleções como `gottcured_profile`, `gottcured_alert_state`, `gottcured_patients` e `gottcured_equipe_produtividade`. Vários componentes tratam falhas de persistência e continuam a sessão com estado local ou dados de demonstração. Isso não equivale a persistência confirmada no servidor.
-
-## 4. Contrato do backend atualmente disponível
-
-O backend versionado em `main` monta as rotas de compatibilidade em `/api/v1` por meio de `backend/app/api/v1/router.py` e `backend/app/legacy/server.py`.
-
-| Recurso | Rotas atualmente disponíveis | Autenticação / escopo |
+| Uso na interface | Endpoint | Persistência / escopo |
 |---|---|---|
-| Autenticação | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, recuperação de senha | JWT Bearer nas rotas protegidas; cadastro público desabilitado em produção |
-| Instituições | `GET /hospitals`, `POST /hospitals` | Provisionamento/listagem pública desabilitados em produção |
-| Pacientes | `GET/POST /patients`, `GET/PUT/DELETE /patients/{id}` | JWT e tenant derivado do usuário autenticado |
-| Profissionais | `GET/POST /professionals`, `GET/PUT/DELETE /professionals/{id}` | JWT e tenant derivado do usuário autenticado |
-| Laudos | `POST /laudos/sign`, upload/listagem/consulta/assinatura/verificação de arquivos | JWT e permissões RBAC |
-| Financeiro | `GET /finance/summary` | JWT e permissão financeira |
+| Login | `POST /auth/login` | JWT; usuário vinculado à instituição |
+| Renovar sessão | `POST /auth/refresh` | Refresh token rotativo |
+| Sessão atual | `GET /auth/me` | Usuário autenticado |
+| Preferência do perfil | `GET/PUT /me/preferences/profile` | Por usuário e instituição |
+| Estado de alertas | `GET /alerts/states`, `PUT /alerts/states/{alert_id}` | Por usuário e instituição |
+| Pacientes | `GET/POST /patients`, `GET/PUT/DELETE /patients/{id}` | Tabela de pacientes; tenant do JWT |
+| Dados complementares do prontuário | Campo `clinical_data` no recurso de paciente | JSON vinculado ao paciente e protegido pelo tenant |
+| Equipe, escala, metas e repasses | `GET/POST /workforce/records` | Por instituição; RBAC `users:manage`; upsert por tipo + identificador |
 
-Prefixo completo: `/api/v1`. A documentação OpenAPI fica disponível em `/docs` nos ambientes em que não foi desabilitada.
+O frontend converte os campos de paciente para o contrato REST do backend. Dados complementares do módulo de pacientes são preservados no campo `clinical_data`; campos demográficos principais continuam tipados e normalizados na tabela `patients`.
 
-## 5. Incompatibilidade frontend/backend — bloqueio de integração
+O módulo Equipe e Produtividade usa os tipos permitidos `profissional`, `escala`, `meta`, `repasse` e `escala_publicada`. O endpoint é específico do domínio workforce e exige permissão de gestão. Não aceita nome de tabela ou coleção arbitrária enviada pelo cliente.
 
-**O contrato `POST /actions` chamado pelo frontend não existe no backend atual.** O backend expõe recursos REST tipados, não um repositório genérico de coleções chave-valor.
+## 5. Multi-tenant e autorização
 
-Há também diferenças de modelo. Por exemplo, o backend de pacientes utiliza campos como `birth_date`, `insurance_card` e `guardian_name`; o estado de demonstração do frontend utiliza propriedades como `birth`, `card` e `guardianRelation`. Além disso, as rotas de pacientes e profissionais exigem JWT e obtêm o tenant a partir do token.
+O frontend não envia nem escolhe `hospital_id`. O backend deriva a instituição do JWT, rejeita tentativa de falsificação via `X-Hospital-Id`, filtra consultas pelo tenant e aplica PostgreSQL Row-Level Security nas tabelas protegidas.
 
-Consequências:
-- A chamada atual a `/actions` não persiste os dados nas rotas REST existentes.
-- A camada atual não envia Bearer token nem implementa login/renovação de sessão.
-- As coleções de perfil, estado dos alertas e produtividade não possuem equivalentes REST correspondentes no backend publicado.
-- Não é correto redirecionar essas operações para pacientes/profissionais, nem criar um fallback que simule sucesso.
+- Preferências e estados de alerta são isolados também por usuário.
+- Pacientes são isolados por instituição.
+- Registros de equipe são isolados por instituição e exigem `users:manage`.
+- A UI não substitui RBAC: cada endpoint valida a permissão no backend.
 
-### Decisão técnica necessária
+## 6. Migração de banco
 
-A integração deve ser feita por recursos REST tipados e contratos explícitos. Para concluir:
-1. Definir o fluxo de autenticação da interface, incluindo login, armazenamento seguro/renovação de sessão e logout.
-2. Implementar um cliente HTTP configurável por ambiente, com Bearer token, tratamento padronizado de erros e timeout.
-3. Mapear e validar DTOs do frontend para os schemas Pydantic, incluindo datas, identificadores e campos opcionais.
-4. Migrar os fluxos de pacientes e profissionais para os endpoints existentes, com testes autenticados de leitura/criação/edição e isolamento por tenant.
-5. Definir endpoints e persistência para as coleções ainda sem recurso equivalente (perfil, alertas, produtividade e demais domínios), ou retirar explicitamente essas operações do escopo integrado.
-6. Não considerar dados de demonstração como registros persistidos; distinguir visualmente dados locais/simulados de dados retornados pela API.
+A migration `0006_frontend_resources.py`:
+- adiciona `patients.clinical_data`;
+- cria `user_preferences`, `alert_states` e `workforce_records`;
+- cria índices, restrições únicas e validação de status;
+- habilita RLS e política de tenant no PostgreSQL.
 
-Até essas etapas serem implementadas, a integração funcional frontend/backend permanece **pendente**. A PR de modularização não deve declarar que essa integração foi concluída.
+Aplicar migrations com `alembic upgrade head` antes de iniciar a versão integrada.
 
-## 6. Regras de negócio e funcionalidades simuladas
+## 7. Limites explícitos da integração
 
-- As sugestões e previsões exibidas em painéis são dados fixos e regras demonstrativas, não chamadas a um serviço de IA.
-- Há regras locais para validação e apresentação em alguns módulos, mas isso não substitui validação no backend.
-- A exportação CSV gera arquivo CSV. A função denominada `downloadSimulatedPdf` produz texto simples e não um PDF válido.
-- Os dados de exemplo devem permanecer claramente identificados como demonstração.
+A integração real nesta entrega cobre autenticação, preferências do perfil, estado de alertas, cadastro/atualização/listagem de pacientes e dados de equipe/escala/metas/repasses.
 
-## 7. Validação funcional automatizada
+**Os demais módulos de Clínica e Laboratório ainda contêm dados de demonstração e estado local.** Agendamento, pedidos e resultados de exames, prescrições, estoque, coleta, entrega de laudos, WhatsApp, equipamentos, finanças, dashboards e sugestões de IA não devem ser considerados integrados nem usados como fonte operacional. A interface mantém a identificação de dados fictícios para demonstração.
 
-O CI executa testes de navegador com Playwright/Chromium para verificar:
-- Carregamento da página inicial e identificação dos dados demonstrativos.
-- Navegação da página inicial para Clínica e abertura do Cadastro de Pacientes.
-- Navegação para Laboratório e abertura de Pedidos e Exames.
+O campo `clinical_data` preserva dados adicionais do cadastro/prontuário nesta fase; ele não substitui a modelagem normalizada e auditável de consultas, prescrições, exames, sinais vitais e documentos. Esses domínios exigem endpoints, schemas, trilha de auditoria e regras de acesso próprias antes de uso clínico.
 
-Esses testes são smoke tests dos principais caminhos de navegação. Eles não cobrem todas as abas, regras clínicas, persistência autenticada, permissões ou integração real com a API. A cobertura deve ser ampliada conforme os contratos REST forem integrados.
+## 8. Testes
 
-## 8. Segurança e condições para dados reais
-
-Antes de conectar dados reais:
-- Implementar autenticação e controle de sessão na interface.
-- Validar RBAC e isolamento multi-tenant no backend em todas as operações.
-- Configurar CORS por ambiente e HTTPS.
-- Não armazenar segredos no frontend.
-- Validar LGPD, auditoria, retenção, consentimento e controle de acesso.
-- Testar falhas de rede, expiração de token e respostas 401/403/404/409/422/5xx.
-
-## 9. Limites desta PR
-
-Esta PR entrega a modularização do frontend e adiciona validação automatizada de navegação. Ela não entrega, por si só, autenticação visual, persistência real das coleções, migração de contratos ou integração funcional com o backend. Esses itens precisam de implementação e revisão próprias antes de qualquer uso operacional.
+- Backend: `backend/tests/legacy/test_frontend_resources.py` cobre preferências, estados de alerta, workforce, RBAC, persistência de dados complementares de paciente e isolamento multi-tenant.
+- Frontend: Playwright cobre login, carregamento da home, busca e navegação para Clínica/Cadastro de Pacientes e Laboratório/Pedidos e Exames.
+- CI executa migrations, Ruff, mypy, pytest, typecheck, build e testes de navegador.
