@@ -70,3 +70,71 @@ def test_operations_are_isolated_by_tenant():
     equipment_id = created.json()["id"]
     assert client.get(f"/api/v1/equipment/{equipment_id}", headers=hb).status_code == 404
     assert client.get("/api/v1/equipment", headers=hb).json()["items"] == []
+
+
+def test_maintenance_completion_timestamp_tracks_terminal_state():
+    hospital = _institution("Maintenance lifecycle")
+    headers = _manager(hospital, "maintenance-lifecycle@example.com")
+    equipment = client.post("/api/v1/equipment", headers=headers, json={
+        "asset_tag": "ML-01", "name": "Bomba de infusão", "category": "infusion",
+    })
+    assert equipment.status_code == 201, equipment.text
+
+    created = client.post("/api/v1/maintenance", headers=headers, json={
+        "equipment_id": equipment.json()["id"],
+        "title": "Calibração", "scheduled_for": "2026-12-20",
+    })
+    assert created.status_code == 201, created.text
+    maintenance_id = created.json()["id"]
+
+    completed = client.patch(f"/api/v1/maintenance/{maintenance_id}", headers=headers,
+                             json={"status": "completed"})
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["completed_at"] is not None
+
+    reopened = client.patch(f"/api/v1/maintenance/{maintenance_id}", headers=headers,
+                            json={"status": "in_progress"})
+    assert reopened.status_code == 409
+
+    # Repetir a conclusão não altera o timestamp original.
+    completed_again = client.patch(f"/api/v1/maintenance/{maintenance_id}", headers=headers,
+                                   json={"status": "completed"})
+    assert completed_again.status_code == 200
+    assert completed_again.json()["completed_at"] == completed.json()["completed_at"]
+
+
+def test_alert_lifecycle_rejects_duplicate_acknowledgement_and_resolution():
+    hospital = _institution("Alert lifecycle")
+    headers = _manager(hospital, "alert-lifecycle@example.com")
+    created = client.post("/api/v1/alerts", headers=headers, json={
+        "category": "equipment", "severity": "warning",
+        "title": "Inspeção necessária", "message": "Verificar equipamento",
+    })
+    assert created.status_code == 201, created.text
+    alert_id = created.json()["id"]
+
+    acknowledged = client.post(f"/api/v1/alerts/{alert_id}/acknowledge", headers=headers)
+    assert acknowledged.status_code == 200, acknowledged.text
+    repeated_ack = client.post(f"/api/v1/alerts/{alert_id}/acknowledge", headers=headers)
+    assert repeated_ack.status_code == 409
+
+    resolved = client.post(f"/api/v1/alerts/{alert_id}/resolve", headers=headers)
+    assert resolved.status_code == 200, resolved.text
+    repeated_resolve = client.post(f"/api/v1/alerts/{alert_id}/resolve", headers=headers)
+    assert repeated_resolve.status_code == 409
+
+
+def test_maintenance_cannot_reference_equipment_from_another_tenant():
+    hospital_a, hospital_b = _institution("Maintenance tenant A"), _institution("Maintenance tenant B")
+    headers_a = _manager(hospital_a, "maintenance-a@example.com")
+    headers_b = _manager(hospital_b, "maintenance-b@example.com")
+    equipment = client.post("/api/v1/equipment", headers=headers_a, json={
+        "asset_tag": "TENANT-A-01", "name": "Autoclave", "category": "sterilization",
+    })
+    assert equipment.status_code == 201, equipment.text
+
+    response = client.post("/api/v1/maintenance", headers=headers_b, json={
+        "equipment_id": equipment.json()["id"],
+        "title": "Manutenção indevida", "scheduled_for": "2026-12-20",
+    })
+    assert response.status_code == 404
