@@ -16,7 +16,7 @@ def record_audit(
         hospital_id=hospital_id, actor_user_id=actor_user_id, action=action,
         resource_type=resource_type, resource_id=str(resource_id) if resource_id is not None else None,
         before_data=before_data, after_data=after_data,
-        request_id=getattr(getattr(request, "state", None), "request_id", None),
+        request_id=(getattr(getattr(request, "state", None), "request_id", None) or db.info.get("request_id")),
         ip_address=request.client.host if request and request.client else None,
         user_agent=request.headers.get("user-agent", "")[:300] if request else None,
     )
