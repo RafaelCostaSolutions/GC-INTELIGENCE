@@ -44,7 +44,12 @@ def test_login_works():
     body = r.json()
     assert body["token_type"] == "bearer"
     assert body["access_token"]
-    assert body["refresh_token"]
+    assert "refresh_token" not in body
+    assert client.cookies.get("gc_refresh_token")
+    set_cookie = r.headers.get("set-cookie", "")
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=lax" in set_cookie
+    assert "Path=/api/v1/auth" in set_cookie
     assert body["expires_in"] == settings.access_token_expire_minutes * 60
     assert body["user"]["email"] == "login@teste.com"
     assert body["user"]["hospital_id"] == h
@@ -84,18 +89,20 @@ def test_access_token_expires_and_refresh_renews():
     assert me.status_code == 401
     assert me.json()["code"] == "UNAUTHORIZED"
 
-    # Refresh issues a new valid pair
-    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    # Refresh rotates the HttpOnly cookie without exposing it in JSON.
+    old_refresh_cookie = client.cookies.get("gc_refresh_token")
+    r = client.post("/api/v1/auth/refresh")
     assert r.status_code == 200, r.text
     new_tokens = r.json()
     assert new_tokens["access_token"] != tokens["access_token"]
-    assert new_tokens["refresh_token"] != tokens["refresh_token"]  # rotated
+    rotated_cookie = client.cookies.get("gc_refresh_token")
+    assert rotated_cookie and rotated_cookie != old_refresh_cookie
 
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_tokens['access_token']}"})
     assert me.status_code == 200
 
     # Old refresh token must be rejected (rotation)
-    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    r = client.post("/api/v1/auth/refresh", cookies={"gc_refresh_token": old_refresh_cookie})
     assert r.status_code == 401
 
 
@@ -103,10 +110,12 @@ def test_logout_revokes_refresh():
     h = _create_hospital("H Logout")
     tokens = _register(h, email="logout@teste.com", password="senha12345")
 
-    r = client.post("/api/v1/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+    refresh_cookie = client.cookies.get("gc_refresh_token")
+    r = client.post("/api/v1/auth/logout")
+    assert client.cookies.get("gc_refresh_token") is None
     assert r.status_code == 200
 
-    r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    r = client.post("/api/v1/auth/refresh", cookies={"gc_refresh_token": refresh_cookie})
     assert r.status_code == 401
 
 
@@ -146,3 +155,13 @@ def test_jwt_scopes_hospital_on_patients():
     listed = client.get("/api/v1/patients", headers=headers)
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+
+
+
+def test_refresh_rejects_untrusted_browser_origin():
+    response = client.post(
+        "/api/v1/auth/refresh",
+        headers={"Origin": "https://attacker.example"},
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "FORBIDDEN"

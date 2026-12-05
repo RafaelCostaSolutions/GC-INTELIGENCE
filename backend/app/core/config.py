@@ -35,7 +35,7 @@ class Settings(BaseSettings):
 
     metrics_enabled: bool = Field(default=False, validation_alias="METRICS_ENABLED")
     metrics_token: SecretStr | None = Field(default=None, validation_alias="METRICS_TOKEN")
-    cors_origins: list[str] = ["http://localhost:5173"]
+    cors_origins: list[str] = Field(default=["http://localhost:5173"], validation_alias="CORS_ORIGINS")
 
     @field_validator("secret_key")
     @classmethod
