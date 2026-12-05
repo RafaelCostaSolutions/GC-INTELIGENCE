@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -28,22 +28,51 @@ from app.legacy.schema.schemas import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
-    TokenResponse,
+    AuthResponse,
     UserOut,
 )
 from app.legacy.services import storage
 
 router = APIRouter()
 
+REFRESH_COOKIE_NAME = "gc_refresh_token"
+REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    from app.core.config import settings as app_settings
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        secure=app_settings.environment == "production",
+        samesite="lax",
+        path=REFRESH_COOKIE_PATH,
+        max_age=app_settings.refresh_token_expire_days * 24 * 60 * 60,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    from app.core.config import settings as app_settings
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        secure=app_settings.environment == "production",
+        samesite="lax",
+    )
+
+
+
 
 # ---------- AUTH (GC-3) ----------
 
-@router.post("/auth/register", status_code=201, response_model=TokenResponse)
-def register(body: RegisterRequest, db: Session = Depends(get_db)):
+@router.post("/auth/register", status_code=201, response_model=AuthResponse)
+def register(body: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     from app.core.config import settings as app_settings
     if app_settings.environment == "production" or not app_settings.auth_allow_public_registration:
         raise ApiError(403, "FORBIDDEN", "Cadastro público desabilitado")
-    return auth_service.register_user(
+    tokens = auth_service.register_user(
         db,
         hospital_id=body.hospital_id,
         name=body.name,
@@ -51,21 +80,39 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         password=body.password,
         role=body.role,
     )
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
-@router.post("/auth/login", response_model=TokenResponse)
-def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    return auth_service.login(db, body.email, body.password, request.client.host if request.client else None)
+@router.post("/auth/login", response_model=AuthResponse)
+def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    tokens = auth_service.login(db, body.email, body.password, request.client.host if request.client else None)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
-@router.post("/auth/refresh", response_model=TokenResponse)
-def refresh_token(body: RefreshRequest, db: Session = Depends(get_db)):
-    return auth_service.refresh(db, body.refresh_token)
+@router.post("/auth/refresh", response_model=AuthResponse)
+def refresh_token(
+    response: Response,
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
+    if not refresh_token:
+        raise ApiError(401, "UNAUTHORIZED", "Cookie de renovação ausente")
+    tokens = auth_service.refresh(db, refresh_token)
+    _set_refresh_cookie(response, tokens.refresh_token)
+    return tokens
 
 
 @router.post("/auth/logout")
-def logout(body: RefreshRequest, db: Session = Depends(get_db)):
-    auth_service.logout(db, body.refresh_token)
+def logout(
+    response: Response,
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
+    if refresh_token:
+        auth_service.logout(db, refresh_token)
+    _clear_refresh_cookie(response)
     return {"message": "Sessão encerrada"}
 
 
