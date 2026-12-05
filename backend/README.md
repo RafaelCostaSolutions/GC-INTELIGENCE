@@ -15,7 +15,7 @@ Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, PostgreSQL 16, Alembic, PyJWT, 
 5. Aplique o schema com `docker compose --profile tools run --rm migrate`. Esse serviço usa a credencial de migração; os containers da API e do worker não recebem essa credencial.
 6. Inicie API e worker continuamente: `docker compose up -d --build api outbox-worker`.
 
-O serviço `outbox-worker` usa a mesma imagem e configuração de banco/Redis da API, executa `python -m app.modules.outbox_worker`, aguarda PostgreSQL e Redis ficarem saudáveis e reinicia automaticamente em caso de encerramento ou falha (`restart: unless-stopped)). Para acompanhar: `docker compose logs -f outbox-worker`. Para verificar o estado: `docker compose ps outbox-worker`. Não execute migrations pelo worker.
+O serviço `outbox-worker` usa a mesma imagem e configuração de banco/Redis da API, executa `python -m app.modules.outbox_worker`, aguarda PostgreSQL e Redis ficarem saudáveis e reinicia automaticamente em caso de encerramento ou falha (`restart: unless-stopped`). Para acompanhar: `docker compose logs -f outbox-worker`. Para verificar o estado: `docker compose ps outbox-worker`. Não execute migrations pelo worker.
 
 O worker consulta a outbox por instituição, reivindica eventos com lock `SKIP LOCKED`, usa lease de 10 minutos para recuperar trabalhos interrompidos e aplica backoff exponencial com limite de oito tentativas. Pode haver reentrega em caso de falha de processo após o destino receber o webhook; os consumidores devem tratar `X-GC-Event-Id` como chave de idempotência. Em produção, mantenha pelo menos uma instância do worker ativa e monitore reinícios e logs.
 
