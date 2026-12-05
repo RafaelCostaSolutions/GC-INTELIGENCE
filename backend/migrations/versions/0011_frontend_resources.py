@@ -1,7 +1,7 @@
 """Add tenant-scoped frontend resources and patient clinical extension.
 
-Revision ID: 0006
-Revises: 0005
+Revision ID: 0011
+Revises: 0010
 """
 from alembic import op
 import sqlalchemy as sa
