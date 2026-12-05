@@ -53,15 +53,22 @@ def _resolve_public_addresses(host: str, port: int) -> list[tuple]:
     return validated
 
 
+def _validate_headers(headers: dict[str, str]) -> None:
+    """Reject invalid names and control characters before serializing HTTP headers."""
+    for name, value in headers.items():
+        if not re.fullmatch(r"[!#$%&'*+\\-.^_`|~0-9A-Za-z]+", name) or any(
+            ord(char) < 32 or ord(char) == 127 for char in value
+        ):
+            raise ValueError("webhook_invalid_header")
+
+
 def _post_pinned_https(url: str, body: bytes, headers: dict[str, str], timeout: float = 8.0) -> int:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("webhook_requires_safe_https_url")
     host = parsed.hostname
     port = parsed.port or 443
-    for name, value in headers.items():
-        if not re.fullmatch(r"[!#$%&'*+\\-.^_`|~0-9A-Za-z]+", name) or any(ord(char) < 32 or ord(char) == 127 for char in value):
-            raise ValueError("webhook_invalid_header")
+    _validate_headers(headers)
     addresses = _resolve_public_addresses(host, port)
     context = ssl.create_default_context()
     last_error = None
