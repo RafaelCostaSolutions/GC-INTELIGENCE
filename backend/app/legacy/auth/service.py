@@ -15,6 +15,7 @@ from app.legacy.infra.sqlalchemy.repositories.hospital import HospitalRepository
 from app.legacy.infra.sqlalchemy.repositories.user import UserRepository
 from app.legacy.schema.schemas import TokenResponse, UserOut
 from app.modules.mailer import send_password_reset_email
+from app.modules.audit import record_audit
 
 _LOGIN_RATE_LIMIT_SCRIPT = """
 local count = redis.call('INCR', KEYS[1])
@@ -54,6 +55,12 @@ def register_user(
         raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
     set_tenant_context(db, hospital_id)
     user = repo.create(hospital_id=hospital_id, name=name, email=email, password=password, role=role)
+    record_audit(
+        db, hospital_id=hospital_id, actor_user_id=None, action="user.registered",
+        resource_type="user", resource_id=user.id,
+        after_data={"role": user.role, "active": user.active},
+    )
+    db.commit()
     return _issue_tokens(db, user)
 
 
