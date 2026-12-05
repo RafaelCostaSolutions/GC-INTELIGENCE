@@ -180,19 +180,21 @@ export default function App() {
 
   const unread = alerts.filter((a) => !readIds.has(a.id) && !snoozed.has(a.id)).length;
 
-  async function persistAlert(alertId: string, status: "read" | "snoozed" | "open" | "ignored" | "resolved" | "done") {
+  async function persistAlert(alertId: string, status: "read" | "snoozed" | "open" | "ignored" | "resolved" | "done"): Promise<boolean> {
     setSaving(true);
     try {
       await alertsApi.set(alertId, status);
       setNotice(status === "read" ? "Alerta marcado como lido." : status === "snoozed" ? "Alerta adiado para o próximo turno." : status === "ignored" ? "Previsão ignorada." : status === "resolved" ? "Previsão marcada como resolvida." : status === "done" ? "Ação da previsão registrada como feita." : "Alerta reaberto.");
+      return true;
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Não foi possível salvar o estado do alerta.");
+      return false;
     } finally {
       setSaving(false);
     }
   }
-  function markRead(id: string) { setReadIds(s => new Set(s).add(id)); setSnoozed(s => { const next = new Set(s); next.delete(id); return next; }); void persistAlert(id, "read"); }
-  function snooze(id: string) { setSnoozed(s => new Set(s).add(id)); void persistAlert(id, "snoozed"); }
+  async function markRead(id: string) { if (await persistAlert(id, "read")) { setReadIds(s => new Set(s).add(id)); setSnoozed(s => { const next = new Set(s); next.delete(id); return next; }); } }
+  async function snooze(id: string) { if (await persistAlert(id, "snoozed")) setSnoozed(s => new Set(s).add(id)); }
   async function markAll() {
     setSaving(true);
     const pending = alerts.filter(alert => !readIds.has(alert.id));
@@ -246,7 +248,7 @@ export default function App() {
   const predictiveActive = PREDICTIVE_ALERTS.filter((a) => !ignoredIds.has(a.id) && !resolvedIds.has(a.id));
   const predictiveVisible = predictiveActive.filter((a) => (alertKindFilter === "Todos" || (alertKindFilter === "Urgentes" && (a.level === "Alto" || a.probability >= 80)) || (alertKindFilter === "Críticos" && a.probability >= 85 && a.level === "Alto") || alertKindFilter === "Previsões") && (alertSearch.trim() === "" || (a.title + a.detail + a.reason + a.category).toLowerCase().includes(alertSearch.toLowerCase())));
   function goToClinicaTab(tab: string, patientId?: string) { if (patientId) setSelectedPatientId(patientId); setSectorTab(tab); setView({ kind: "sector", id: "clinica" }); setBellOpen(false); window.scrollTo({ top: 0 }); }
-  function markPredictiveDone(a: PredictiveAlert, msg: string) { setPredictiveDone((s) => new Set(s).add(a.id)); persistAlert(a.id, "done"); setNotice(msg); }
+  async function markPredictiveDone(a: PredictiveAlert, msg: string) { if (await persistAlert(a.id, "done")) { setPredictiveDone(s => new Set(s).add(a.id)); setNotice(msg); } }
   function handlePredictiveAction(a: PredictiveAlert) {
     const choice = predictiveChoice[a.id] || a.actionOptions?.[0] || a.actionLabel;
     if (a.id === "p-ret-1") { setNotice("Retorno de pré-natal aberto em Acompanhamento e Continuidade — confirme a data com a paciente."); goToClinicaTab("Acompanhamento e Continuidade", a.patientId); return; }
@@ -259,8 +261,8 @@ export default function App() {
     if (a.id === "p-eleg-2") { markPredictiveDone(a, "Convite para Check-up anual registrado para Ana Beatriz Costa."); return; }
     markPredictiveDone(a, `Ação registrada: ${choice} — ${a.title}.`);
   }
-  function ignorePredictive(a: PredictiveAlert) { setIgnoredIds((s) => new Set(s).add(a.id)); persistAlert(a.id, "ignored"); }
-  function resolvePredictive(a: PredictiveAlert) { setResolvedIds((s) => new Set(s).add(a.id)); persistAlert(a.id, "resolved"); }
+  async function ignorePredictive(a: PredictiveAlert) { if (await persistAlert(a.id, "ignored")) setIgnoredIds(s => new Set(s).add(a.id)); }
+  async function resolvePredictive(a: PredictiveAlert) { if (await persistAlert(a.id, "resolved")) setResolvedIds(s => new Set(s).add(a.id)); }
   const visibleAlerts = alertGroup === "previsoes" ? [] : alerts.filter((a) => (severity === "Todas" || a.severity === severity) && (sectorFilter === "Todos" || a.sector === sectorFilter) && (alertKindFilter === "Todos" || alertKindFilter === "Previsões" ? alertKindFilter === "Todos" : alertKindFilter === "Urgentes" ? (a.severity === "Alto" || a.severity === "Crítico") : (a.severity === "Crítico")) && (alertSearch.trim() === "" || (a.title + a.detail + a.equipment).toLowerCase().includes(alertSearch.toLowerCase())));
 
   const roi = useMemo(() => {
