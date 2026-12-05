@@ -72,3 +72,13 @@ def test_month_bounds_handle_month_and_year_rollover(today, expected_start, expe
     assert (start.year, start.month, start.day) == expected_start
     assert (end.year, end.month, end.day) == expected_next
     assert start.tzinfo == UTC and end.tzinfo == UTC
+
+
+
+def test_webhook_rejects_header_control_characters():
+    with pytest.raises(ValueError, match="webhook_invalid_header"):
+        delivery._validate_headers({"X-GC-Event": "patient.created\\r\\nX-Injected: yes"})
+
+
+def test_webhook_accepts_valid_event_header():
+    delivery._validate_headers({"X-GC-Event": "patient.created"})
