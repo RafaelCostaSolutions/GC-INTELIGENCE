@@ -136,6 +136,17 @@ def test_forgot_and_reset_password():
     )
     assert r.status_code == 200, r.text
 
+    from app.db.session import SessionLocal
+    from app.modules.models import AuditEvent
+    audit_db = SessionLocal()
+    try:
+        reset_audit = audit_db.query(AuditEvent).filter_by(
+            hospital_id=h, action="auth.password_reset", resource_id=str(tokens["user"]["id"])
+        ).first()
+        assert reset_audit is not None
+    finally:
+        audit_db.close()
+
     # Reset tokens are one-time and all existing refresh sessions are revoked.
     reused = client.post(
         "/api/v1/auth/reset-password",
