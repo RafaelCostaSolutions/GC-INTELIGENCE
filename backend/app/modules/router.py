@@ -7,7 +7,7 @@ import io
 import secrets
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -98,8 +98,8 @@ def _month_bounds(today: date) -> tuple[datetime, datetime]:
 
 
 def _paid_totals(rows: list[FinanceTransaction]) -> tuple[Decimal, Decimal]:
-    income = sum((row.amount for row in rows if row.kind == "income"), Decimal("0"))
-    expense = sum((row.amount for row in rows if row.kind == "expense"), Decimal("0"))
+    income = sum((cast(Decimal, row.amount) for row in rows if cast(str, row.kind) == "income"), Decimal("0"))
+    expense = sum((cast(Decimal, row.amount) for row in rows if cast(str, row.kind) == "expense"), Decimal("0"))
     return income, expense
 
 
