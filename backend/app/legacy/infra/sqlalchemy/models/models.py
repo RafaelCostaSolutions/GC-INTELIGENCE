@@ -128,6 +128,7 @@ class Patient(Base):
     insurance_card = Column(String(50), nullable=True)
     guardian_name = Column(String(150), nullable=True)
     guardian_phone = Column(String(20), nullable=True)
+    clinical_data = Column(JSON, nullable=False, default=dict, server_default="{}")
     active = Column(Boolean, nullable=False, default=True, server_default=true())
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=datetime.now)
