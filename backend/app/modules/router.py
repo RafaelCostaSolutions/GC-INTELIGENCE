@@ -223,6 +223,8 @@ def list_users(tenant: int = Depends(current_hospital), db: Session = Depends(ge
 def create_user(body: AdminUserCreate, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db), user: User = Depends(require_permission(Permission.USERS_MANAGE.value))):
     if not is_valid_role(body.role):
         raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    if body.role == Role.ADMIN.value and user.role != Role.ADMIN.value:
+        raise ApiError(403, "FORBIDDEN", "Somente administradores podem atribuir o perfil admin")
     email = body.email.strip().lower()
     if db.query(User).filter_by(email=email).first():
         raise ApiError(409, "CONFLICT", "Já existe um usuário com este e-mail")
@@ -245,6 +247,8 @@ def update_user(user_id: int, body: AdminUserUpdate, request: Request, tenant: i
     changes = body.model_dump(exclude_unset=True)
     if "role" in changes and changes["role"] is not None and not is_valid_role(changes["role"]):
         raise ApiError(422, "VALIDATION_ERROR", "Perfil inválido")
+    if user.role != Role.ADMIN.value and (row.role == Role.ADMIN.value or changes.get("role") == Role.ADMIN.value):
+        raise ApiError(403, "FORBIDDEN", "Somente administradores podem gerenciar contas com perfil admin")
     before = {"role": row.role, "active": row.active}
     for key, value in changes.items():
         if value is not None:
