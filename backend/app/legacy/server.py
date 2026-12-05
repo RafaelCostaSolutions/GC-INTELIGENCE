@@ -48,11 +48,18 @@ def _set_refresh_cookie(response: Response, raw_token: str) -> None:
         key=REFRESH_COOKIE_NAME,
         value=raw_token,
         httponly=True,
-        secure=app_settings.environment == "production",
+        secure=app_settings.environment in {"staging", "production"},
         samesite="lax",
         path=_refresh_cookie_path(),
         max_age=app_settings.refresh_token_expire_days * 24 * 60 * 60,
     )
+
+
+def _validate_auth_origin(request: Request) -> None:
+    from app.core.config import settings as app_settings
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") not in {item.rstrip("/") for item in app_settings.cors_origins}:
+        raise ApiError(403, "FORBIDDEN", "Origem não autorizada para operação de sessão")
 
 
 def _clear_refresh_cookie(response: Response) -> None:
@@ -61,7 +68,7 @@ def _clear_refresh_cookie(response: Response) -> None:
         key=REFRESH_COOKIE_NAME,
         path=REFRESH_COOKIE_PATH,
         httponly=True,
-        secure=app_settings.environment == "production",
+        secure=app_settings.environment in {"staging", "production"},
         samesite="lax",
     )
 
@@ -96,10 +103,11 @@ def login(body: LoginRequest, request: Request, response: Response, db: Session 
 
 @router.post("/auth/refresh", response_model=AuthResponse)
 def refresh_token(
-    response: Response,
+    request: Request, response: Response,
     refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
     db: Session = Depends(get_db),
 ):
+    _validate_auth_origin(request)
     if not refresh_token:
         raise ApiError(401, "UNAUTHORIZED", "Cookie de renovação ausente")
     tokens = auth_service.refresh(db, refresh_token)
@@ -109,10 +117,11 @@ def refresh_token(
 
 @router.post("/auth/logout")
 def logout(
-    response: Response,
+    request: Request, response: Response,
     refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE_NAME),
     db: Session = Depends(get_db),
 ):
+    _validate_auth_origin(request)
     if refresh_token:
         auth_service.logout(db, refresh_token)
     _clear_refresh_cookie(response)
