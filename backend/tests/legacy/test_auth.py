@@ -112,7 +112,7 @@ def test_logout_revokes_refresh():
 
 def test_forgot_and_reset_password():
     h = _create_hospital("H Reset")
-    _register(h, email="reset@teste.com", password="senha12345")
+    tokens = _register(h, email="reset@teste.com", password="senha12345")
 
     r = client.post("/api/v1/auth/forgot-password", json={"email": "reset@teste.com"})
     assert r.status_code == 200
@@ -126,6 +126,15 @@ def test_forgot_and_reset_password():
         json={"token": body["reset_token"], "new_password": "novaSenha99"},
     )
     assert r.status_code == 200, r.text
+
+    # Reset tokens are one-time and all existing refresh sessions are revoked.
+    reused = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": body["reset_token"], "new_password": "outraSenha88"},
+    )
+    assert reused.status_code == 400
+    revoked = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert revoked.status_code == 401
 
     # Old password fails, new works
     assert client.post("/api/v1/auth/login", json={"email": "reset@teste.com", "password": "senha12345"}).status_code == 401
