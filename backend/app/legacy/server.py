@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Cookie, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.legacy.auth import service as auth_service
@@ -42,6 +42,16 @@ router = APIRouter()
 REFRESH_COOKIE = "gc_refresh_token"
 
 
+def _validate_auth_origin(request: Request) -> None:
+    origin = request.headers.get("origin")
+    if origin is None:
+        return
+    from app.core.config import settings as app_settings
+    allowed = {item.rstrip("/") for item in app_settings.cors_origins}
+    if origin.rstrip("/") not in allowed:
+        raise ApiError(403, "FORBIDDEN", "Origem não autorizada para autenticação")
+
+
 def _set_refresh_cookie(response: Response, token: str) -> None:
     from app.core.config import settings as app_settings
 
@@ -71,7 +81,8 @@ def _clear_refresh_cookie(response: Response) -> None:
 # ---------- AUTH (GC-3) ----------
 
 @router.post("/auth/register", status_code=201, response_model=TokenResponse)
-def register(body: RegisterRequest, response: Response, db: Session = Depends(get_db)):
+def register(body: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    _validate_auth_origin(request)
     from app.core.config import settings as app_settings
     if app_settings.environment == "production" or not app_settings.auth_allow_public_registration:
         raise ApiError(403, "FORBIDDEN", "Cadastro público desabilitado")
@@ -88,7 +99,8 @@ def register(body: RegisterRequest, response: Response, db: Session = Depends(ge
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-def login(body: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    _validate_auth_origin(request)
     tokens = auth_service.login(db, body.email, body.password)
     _set_refresh_cookie(response, tokens.refresh_token)
     return tokens
@@ -96,10 +108,12 @@ def login(body: LoginRequest, response: Response, db: Session = Depends(get_db))
 
 @router.post("/auth/refresh", response_model=TokenResponse)
 def refresh_token(
+    request: Request,
     response: Response,
     refresh_token: Optional[str] = Cookie(default=None, alias=REFRESH_COOKIE),
     db: Session = Depends(get_db),
 ):
+    _validate_auth_origin(request)
     if not refresh_token:
         raise ApiError(401, "UNAUTHORIZED", "Refresh token ausente")
     tokens = auth_service.refresh(db, refresh_token)
@@ -109,10 +123,12 @@ def refresh_token(
 
 @router.post("/auth/logout")
 def logout(
+    request: Request,
     response: Response,
     refresh_token: Optional[str] = Cookie(default=None, alias=REFRESH_COOKIE),
     db: Session = Depends(get_db),
 ):
+    _validate_auth_origin(request)
     if refresh_token:
         auth_service.logout(db, refresh_token)
     _clear_refresh_cookie(response)
