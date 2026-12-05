@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -31,6 +31,7 @@ class Patient(BaseModel):
     guardian_phone: Optional[str] = None
     active: bool = True
     created_at: Optional[datetime] = None
+    clinical_data: dict[str, Any] = Field(default_factory=dict)
 
 
 class Professional(BaseModel):
@@ -78,7 +79,7 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     """Internal token bundle; refresh token is delivered only via HttpOnly cookie."""
     access_token: str
-    refresh_token: str
+    refresh_token: str = Field(exclude=True)
     token_type: str = "bearer"
     expires_in: int
     user: UserOut
@@ -157,3 +158,37 @@ class LaudoVerifyResponse(BaseModel):
     is_signed: bool
     signature_valid: Optional[bool] = None
     message: str
+
+
+class PreferenceOut(BaseModel):
+    key: str
+    value: dict[str, Any]
+
+
+class PreferenceUpsert(BaseModel):
+    value: dict[str, Any]
+
+
+class AlertStateOut(BaseModel):
+    alert_id: str
+    status: Literal["read", "snoozed", "open", "ignored", "resolved", "done"]
+    updated_at: datetime
+
+
+class AlertStateUpsert(BaseModel):
+    status: Literal["read", "snoozed", "open", "ignored", "resolved", "done"]
+
+
+class WorkforceRecordIn(BaseModel):
+    kind: Literal["profissional", "escala", "meta", "repasse", "escala_publicada"]
+    external_id: str = Field(min_length=1, max_length=100)
+    payload: dict[str, Any]
+
+
+class WorkforceRecordOut(BaseModel):
+    id: int
+    kind: str
+    external_id: str
+    payload: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime

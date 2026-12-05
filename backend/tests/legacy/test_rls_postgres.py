@@ -64,6 +64,7 @@ def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
 TENANT_TABLES = {
     "users", "refresh_tokens", "password_reset_tokens",
     "patients", "professionals", "laudo_files",
+    "user_preferences", "alert_states", "workforce_records",
     "role_permission_grants", "finance_transactions", "audit_events",
     "report_jobs", "webhook_endpoints", "integration_events",
     "equipment", "preventive_maintenance", "operational_alerts",

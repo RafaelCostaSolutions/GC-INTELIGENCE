@@ -8,7 +8,7 @@ from app.legacy.infra.sqlalchemy.models import models
 from app.legacy.schema import schemas
 
 FIELDS = ["name", "cpf", "birth_date", "sex", "phone", "email", "address",
-          "insurance", "insurance_card", "guardian_name", "guardian_phone"]
+          "insurance", "insurance_card", "guardian_name", "guardian_phone", "clinical_data"]
 
 
 class PatientRepository():

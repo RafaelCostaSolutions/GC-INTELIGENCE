@@ -187,3 +187,28 @@ def test_refresh_cookie_rejects_untrusted_origin():
         headers={"Origin": "https://attacker.invalid"},
     )
     assert response.status_code == 403
+
+
+def test_login_and_register_reject_untrusted_browser_origin():
+    hospital_id = _create_hospital("H Origin")
+    registration = client.post(
+        "/api/v1/auth/register",
+        headers={"Origin": "https://untrusted.invalid"},
+        json={
+            "hospital_id": hospital_id,
+            "name": "Origin Test",
+            "email": "origin-test@example.com",
+            "password": "senha12345",
+            "role": "gestor",
+        },
+    )
+    assert registration.status_code == 403
+    assert registration.json()["code"] == "FORBIDDEN"
+
+    login = client.post(
+        "/api/v1/auth/login",
+        headers={"Origin": "https://untrusted.invalid"},
+        json={"email": "missing@example.com", "password": "wrong-password"},
+    )
+    assert login.status_code == 403
+    assert login.json()["code"] == "FORBIDDEN"
