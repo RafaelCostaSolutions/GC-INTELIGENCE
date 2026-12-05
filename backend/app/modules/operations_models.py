@@ -1,6 +1,6 @@
 """Equipment, preventive maintenance and operational alert persistence."""
 from sqlalchemy import (
-    CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric,
+    CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
     String, Text, UniqueConstraint, func,
 )
 
@@ -20,6 +20,7 @@ class Equipment(Base):
         ),
         Index("ix_equipment_tenant_status", "hospital_id", "status"),
         UniqueConstraint("hospital_id", "asset_tag", name="uq_equipment_tenant_asset_tag"),
+        UniqueConstraint("hospital_id", "id", name="uq_equipment_tenant_id"),
     )
 
     id = Column(Integer, primary_key=True)
@@ -54,11 +55,17 @@ class PreventiveMaintenance(Base):
             name="ck_maintenance_type",
         ),
         Index("ix_maintenance_tenant_due", "hospital_id", "scheduled_for", "status"),
+        ForeignKeyConstraint(
+            ["hospital_id", "equipment_id"],
+            ["equipment.hospital_id", "equipment.id"],
+            name="fk_maintenance_equipment_same_tenant",
+            ondelete="CASCADE",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
     hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
-    equipment_id = Column(Integer, ForeignKey("equipment.id", ondelete="CASCADE"), nullable=False, index=True)
+    equipment_id = Column(Integer, nullable=False, index=True)
     maintenance_type = Column(String(16), nullable=False, server_default="preventive")
     title = Column(String(160), nullable=False)
     description = Column(Text, nullable=True)
