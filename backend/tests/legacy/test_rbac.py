@@ -101,3 +101,28 @@ def test_admin_has_all_critical_permissions():
         json={"exam_id": "EX-ADM", "conclusion": "OK"},
     )
     assert r.status_code == 200
+
+
+
+def test_gestor_can_manage_users_but_not_role_permissions():
+    h = _hospital("H Gestor User Management")
+    gestor = _register(h, "gestor-users@teste.com", "gestor")
+    headers = _auth(gestor)
+
+    listed = client.get("/api/v1/admin/users", headers=headers)
+    assert listed.status_code == 200, listed.text
+
+    created = client.post(
+        "/api/v1/admin/users",
+        headers=headers,
+        json={
+            "name": "Recepcionista",
+            "email": "recepcao-nova@teste.com",
+            "password": "senha123456",
+            "role": "recepcionista",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    permissions = client.get("/api/v1/admin/permissions", headers=headers)
+    assert permissions.status_code == 403
