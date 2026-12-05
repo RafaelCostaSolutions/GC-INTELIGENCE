@@ -2,17 +2,17 @@
 import { useState, useEffect } from "react";
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar } from "recharts";
 import { money, norm, tipStyle } from "../../../data/comum";
-import { api } from "../../../services/api";
-import { DIAS_SEMANA, EQUIPE_ESPECIALIDADES, META_TEMPO, SEED_ESCALA, SEED_METAS, SEED_PROFISSIONAIS } from "./dados";
+import { workforceApi } from "../../../services/api";
+import { DIAS_SEMANA, EQUIPE_ESPECIALIDADES, META_TEMPO } from "./dados";
 import { type EscalaItem, type MetaItem, type ModeloRepasse, type Profissional, type RepasseStatus, type Vinculo } from "./tipos";
 import { calcRepasse, overlap, stars } from "./utils";
 
 export function EquipeProdutividadeModule({ onNotice }: { onNotice: (m: string) => void }) {
   const [tab, setTab] = useState("Profissionais");
-  const [pros, setPros] = useState<Profissional[]>(SEED_PROFISSIONAIS);
-  const [escala, setEscala] = useState<EscalaItem[]>(SEED_ESCALA);
-  const [metas, setMetas] = useState<MetaItem[]>(SEED_METAS);
-  const [repasses, setRepasses] = useState<RepasseStatus[]>(SEED_PROFISSIONAIS.map(p => ({ profissionalId: p.id, status: "Pendente" as const })));
+  const [pros, setPros] = useState<Profissional[]>([]);
+  const [escala, setEscala] = useState<EscalaItem[]>([]);
+  const [metas, setMetas] = useState<MetaItem[]>([]);
+  const [repasses, setRepasses] = useState<RepasseStatus[]>([]);
   const [publicada, setPublicada] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -31,19 +31,32 @@ export function EquipeProdutividadeModule({ onNotice }: { onNotice: (m: string) 
   const labelCls = "block text-sm font-bold";
   const factor = periodo === "Semana" ? 0.25 : 1;
   const scaled = (n: number) => Math.round(n * factor);
-  async function persist(kind: string, payload: Record<string, unknown>, key: string, recordId?: string) {
-    if (recordId) { try { await api("records.replace", { collection: "gottcured_equipe_produtividade", id: recordId, value: { kind, ...payload } }); return recordId; } catch { return recordId; } }
-    try { const c: any = await api("records.create", { collection: "gottcured_equipe_produtividade", value: { kind, ...payload }, idempotency_key: key }); return c?.id as string | undefined; } catch { return undefined; }
+  async function persist(kind: string, payload: Record<string, unknown>, key: string, _recordId?: string) {
+    const saved = await workforceApi.upsert(kind, key, payload);
+    return String(saved.id);
   }
   async function reloadRecords() {
-    const data: any = await api("records.list", { collection: "gottcured_equipe_produtividade" });
-    const rows = data?.records || [];
-    if (!rows.length) return;
-    const np = new Map(SEED_PROFISSIONAIS.map(p => [p.id, p])); const ne = new Map(SEED_ESCALA.map(e => [e.id, e])); const nm = new Map(SEED_METAS.map(m => [m.id, m])); const nr = new Map(SEED_PROFISSIONAIS.map(p => [p.id, "Pendente" as const])); let pub = false;
-    for (const r of rows) { const v = r.value || {}; if (v.kind === "profissional" && v.data?.id) np.set(v.data.id, { ...v.data, recordId: r.id }); if (v.kind === "escala" && v.data?.id) ne.set(v.data.id, { ...v.data, recordId: r.id }); if (v.kind === "meta" && v.data?.id) nm.set(v.data.id, { ...v.data, recordId: r.id }); if (v.kind === "repasse" && v.profissionalId) nr.set(v.profissionalId, v.status); if (v.kind === "escala_publicada") pub = !!v.publicada; }
-    setPros(Array.from(np.values())); setEscala(Array.from(ne.values())); setMetas(Array.from(nm.values())); setRepasses(Array.from(nr.entries()).map(([profissionalId, status]) => ({ profissionalId, status }))); setPublicada(pub);
+    const rows = await workforceApi.list();
+    const np = new Map<string, Profissional>();
+    const ne = new Map<string, EscalaItem>();
+    const nm = new Map<string, MetaItem>();
+    const nr = new Map<string, RepasseStatus>();
+    let pub = false;
+    for (const row of rows) {
+      const value = row.payload || {};
+      if (row.kind === "profissional" && (value as any).data?.id) np.set((value as any).data.id, { ...(value as any).data, recordId: String(row.id) });
+      if (row.kind === "escala" && (value as any).data?.id) ne.set((value as any).data.id, { ...(value as any).data, recordId: String(row.id) });
+      if (row.kind === "meta" && (value as any).data?.id) nm.set((value as any).data.id, { ...(value as any).data, recordId: String(row.id) });
+      if (row.kind === "repasse" && (value as any).profissionalId) nr.set((value as any).profissionalId, { profissionalId: (value as any).profissionalId, status: (value as any).status, recordId: String(row.id) });
+      if (row.kind === "escala_publicada") pub = !!(value as any).publicada;
+    }
+    setPros(Array.from(np.values()));
+    setEscala(Array.from(ne.values()));
+    setMetas(Array.from(nm.values()));
+    setRepasses(Array.from(nr.values()));
+    setPublicada(pub);
   }
-  useEffect(() => { let alive = true; (async () => { try { await reloadRecords(); } catch { } })(); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; (async () => { try { await reloadRecords(); } catch (error) { if (alive) onNotice(error instanceof Error ? error.message : "Falha ao carregar equipe."); } })(); return () => { alive = false; }; }, []);
   const filteredPros = pros.filter(p => (!search.trim() || norm(p.name).includes(norm(search)) || norm(p.specialty).includes(norm(search))) && (fEsp === "Todas" || p.specialty === fEsp) && (fVinc === "Todos" || p.vinculo === fVinc) && (fAtivo === "Todos" || (fAtivo === "Ativo" ? p.ativo : !p.ativo)));
   const selected = pros.find(p => p.id === selectedId) || null;
   const prodRows = [...pros].map(p => ({ p, total: scaled(p.consultas) + scaled(p.procedimentos) + scaled(p.retornos) + scaled(p.teleconsultas), consultas: scaled(p.consultas), procedimentos: scaled(p.procedimentos), retornos: scaled(p.retornos), tele: scaled(p.teleconsultas) })).sort((a, b) => b.total - a.total);
