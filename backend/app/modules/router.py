@@ -462,11 +462,13 @@ def retry_integration_event(
     event_id: int, request: Request, tenant: int = Depends(current_hospital), db: Session = Depends(get_db),
     user: User = Depends(require_permission(Permission.INTEGRATIONS_MANAGE.value)),
 ):
-    row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).first()
+    row = db.query(IntegrationEvent).filter_by(id=event_id, hospital_id=tenant).with_for_update().first()
     if row is None:
         raise not_found("Evento de integração")
     if row.status == "delivered":
         raise ApiError(409, "CONFLICT", "Evento já foi entregue")
+    if row.status == "processing":
+        raise ApiError(409, "CONFLICT", "Evento está em processamento; tente novamente após a conclusão")
     previous = {"status": row.status, "attempts": row.attempts}
     row.status = "queued"
     row.attempts = 0
