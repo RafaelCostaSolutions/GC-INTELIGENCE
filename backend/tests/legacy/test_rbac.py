@@ -137,6 +137,14 @@ def test_gestor_can_manage_users_but_not_role_permissions():
     assert promoted.status_code == 403
 
     created_user_id = created.json()["id"]
+    updated = client.patch(
+        f"/api/v1/admin/users/{created_user_id}",
+        headers=headers,
+        json={"role": "enfermeiro"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert "password_hash" not in updated.json()
+
     promote_existing = client.patch(
         f"/api/v1/admin/users/{created_user_id}",
         headers=headers,
