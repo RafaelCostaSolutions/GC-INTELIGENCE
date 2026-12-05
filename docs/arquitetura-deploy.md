@@ -1,59 +1,57 @@
 # Arquitetura de deploy e CI/CD — GC Intelligence
 
-## Componentes e estado atual
+## Componentes
 
-| Componente | Tecnologia | Estado verificável |
+| Componente | Tecnologia | Estado |
 |---|---|---|
-| Frontend | React 18, TypeScript, Vite | Código versionado em `src/`; build e typecheck executados no CI |
-| Backend | FastAPI, Python 3.12 | API versionada em `/api/v1`; testes, Ruff e mypy no CI |
-| Banco | PostgreSQL 16, SQLAlchemy 2, Alembic | Migrations executadas no CI; isolamento multi-tenant/RLS testado |
-| Cache | Redis 7 | Serviço disponível no CI; uso em produção depende da configuração do ambiente |
-| Browser tests | Playwright + Chromium | Testes E2E de navegação Clínica/Laboratório executados no CI |
+| Frontend | React 18, TypeScript, Vite | Build e typecheck no CI; cliente REST autenticado |
+| Backend | FastAPI, Python 3.12 | API REST em `/api/v1`; pytest, Ruff e mypy no CI |
+| Banco | PostgreSQL 16, SQLAlchemy, Alembic | Migrations executadas no CI; RLS por instituição |
+| Cache | Redis 7 | Serviço provisionado no CI; uso em produção depende da configuração |
+| Testes de navegador | Playwright + Chromium | Login mockado e smoke tests de navegação |
 
-## Ambientes
+## Ambientes e variáveis
 
-| Ambiente | Estado |
-|---|---|
-| Desenvolvimento | Execução local documentada nos READMEs do frontend e backend |
-| Homologação (staging) | Ainda não há URL/API de homologação validada e publicada |
-| Produção | Não configurada; não publicar dados reais de saúde antes de concluir autenticação, autorização, CORS, LGPD, monitoramento e infraestrutura |
+### Frontend
+- `VITE_API_URL`: URL base da API, incluindo prefixo, por exemplo `https://api.exemplo.com/api/v1`.
+- Desenvolvimento local: `VITE_API_PROXY` define o destino do proxy Vite; padrão `http://127.0.0.1:8000`.
+- Variáveis `VITE_*` são incorporadas ao bundle e nunca podem conter segredos.
 
-A existência de workflows de CI não comprova deploy. Não considerar a branch `main` como staging nem presumir que a Vercel esteja conectada sem evidência de configuração.
+### Backend
+- `APP_ENV`, `DATABASE_URL`, `SECRET_KEY`, `CORS_ORIGINS`/configuração equivalente e demais variáveis são configuradas no ambiente de execução.
+- CORS deve permitir apenas as origens reais de desenvolvimento, homologação e produção.
+- O backend deriva tenant do JWT; não confiar em `X-Hospital-Id` enviado pelo navegador.
+
+Não há evidência de ambiente de homologação/produção validado nesta entrega. CI verde não equivale a deploy.
 
 ## Pipeline de CI
 
 Arquivo: `.github/workflows/ci.yml`.
 
-Em Pull Requests para `main` e pushes em `main`, o workflow:
+Em PRs para `main` e pushes em `main`:
+1. Detecta mudanças do frontend e executa instalação, TypeScript e build Vite.
+2. Executa Playwright/Chromium com login simulado para validar home, busca e navegação nos principais caminhos de Clínica e Laboratório.
+3. Executa PostgreSQL 16 e Redis 7, aplica `alembic upgrade head`, Ruff, mypy e pytest.
+4. A suíte backend inclui testes de autenticação, isolamento multi-tenant, RBAC e novos recursos consumidos pelo frontend.
 
-1. Detecta alterações no frontend e executa instalação, TypeScript, build Vite e upload do artefato quando aplicável.
-2. Executa testes de navegador com Playwright/Chromium: home, navegação para Clínica e Laboratório e abertura dos fluxos de cadastro de pacientes e pedidos/exames.
-3. Executa migrations no PostgreSQL 16, Ruff, mypy e pytest do backend com PostgreSQL e Redis.
+Os testes E2E de login usam um servidor de autenticação mockado e validam o comportamento da interface. A integração real de API é coberta pela suíte backend; ainda é necessário adicionar teste E2E contra ambiente integrado com credenciais de teste isoladas antes da liberação de produção.
 
-O job de browser tests é uma validação funcional de smoke, não uma cobertura completa das 92 telas nem teste de aceitação clínica.
+## Deploy
 
-## Configuração do frontend
+O workflow de deploy Vercel exige `VERCEL_TOKEN`, `VERCEL_ORG_ID` e `VERCEL_PROJECT_ID`. Sem os três secrets, o job encerra como ignorado, sem falhar. Isso não comprova deploy.
 
-O frontend atualmente chama `POST actions` por meio de `src/services/api.ts`. Essa chamada não corresponde às rotas REST atualmente publicadas pelo backend em `/api/v1`. Não configurar `VITE_API_URL` como se a integração já estivesse pronta: primeiro é necessário concluir o contrato e o adaptador descritos em `arquitetura-frontend.md`.
+## Pré-requisitos para produção
 
-Quando a integração for implementada, a URL base deverá ser configurada por ambiente e as variáveis expostas ao Vite não poderão conter segredos. Tokens, credenciais e chaves privadas nunca devem ser incluídos no bundle do frontend.
-
-## Backend e CORS
-
-O backend configura CORS em `backend/app/main.py`, usando `cors_origins` de `backend/app/core/config.py`. O valor atual padrão é apenas `http://localhost:5173`. Os domínios reais de preview/staging deverão ser explicitamente configurados antes de conectar o frontend hospedado.
-
-O backend obtém o tenant do JWT; o frontend não deve escolher livremente o `X-Hospital-Id`. O backend rejeita tentativas de selecionar instituição diferente daquela vinculada ao usuário autenticado.
-
-## Pendências de deploy
-
-- [ ] Definir e provisionar hospedagem do backend e PostgreSQL.
-- [ ] Criar ambientes separados de desenvolvimento, homologação e produção.
-- [ ] Configurar CORS com origens explícitas de cada ambiente.
-- [ ] Definir pipeline de deploy, rollback, health checks e gestão de secrets.
-- [ ] Validar integração frontend/backend por contrato e testes de ponta a ponta autenticados.
-- [ ] Realizar revisão LGPD/segurança antes de qualquer dado real de paciente.
-- [ ] Definir política de publicação em produção e tags de release.
+- [ ] Provisionar frontend, backend e PostgreSQL em ambientes separados.
+- [ ] Configurar `VITE_API_URL` para a API do ambiente e CORS com origens exatas.
+- [ ] Aplicar migrations, incluindo `0006_frontend_resources`.
+- [ ] Usar credenciais de banco sem privilégios de superusuário/BYPASSRLS.
+- [ ] Configurar HTTPS, gestão de secrets, backups, monitoramento e plano de rollback.
+- [ ] Migrar refresh token para cookie HttpOnly/Secure/SameSite com proteção CSRF.
+- [ ] Revisar LGPD, RBAC, auditoria e retenção antes de dados reais de pacientes.
+- [ ] Criar testes E2E autenticados contra staging, sem usar dados pessoais reais.
+- [ ] Validar separadamente os módulos clínicos/laboratoriais ainda simulados antes de habilitá-los operacionalmente.
 
 ## Critério para declarar deploy pronto
 
-Só declarar um ambiente pronto quando a URL estiver publicada e acessível, health check aprovado, variáveis e CORS configurados, migrações aplicadas, autenticação validada e smoke tests executados contra aquele ambiente. CI verde isoladamente não é deploy.
+Só declarar ambiente pronto após URL publicada, health check aprovado, migrations aplicadas, autenticação e autorização verificadas, CORS/HTTPS configurados, isolamento de tenant testado e smoke tests executados contra o ambiente real.
