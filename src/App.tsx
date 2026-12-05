@@ -35,7 +35,8 @@ import { RelatoriosLabModule } from "./modules/laboratorio/relatorios/index";
 import { SegurancaLabModule } from "./modules/laboratorio/seguranca/index";
 import { TempoProdutividadeModule } from "./modules/laboratorio/tempo-produtividade/index";
 import { WhatsAppLabModule } from "./modules/laboratorio/whatsapp/index";
-import { api } from "./services/api";
+import { alertsApi, logout, patientsApi, preferencesApi, refreshSession, setOnAuthExpired, type AuthSession } from "./services/api";
+import { LoginScreen } from "./components/LoginScreen";
 import { type Patient, type PredictiveAlert } from "./types/clinica";
 import { type AiSuggestion, type View } from "./types/comum";
 
