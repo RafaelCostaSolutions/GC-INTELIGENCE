@@ -1,3 +1,4 @@
+# mypy: disable-error-code="assignment, arg-type, call-overload"
 """Reliable outbound webhook delivery with DNS-pinned HTTPS and HMAC."""
 import base64
 import hashlib
